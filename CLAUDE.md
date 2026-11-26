@@ -7,6 +7,8 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
   - `config.py` reads `.env`. Real environment variables take priority.
   - `brain.py` holds the swappable backends `claude-code` (the default: the Claude subscription through a warm `claude -p` stream-json process) and `api` (the Anthropic SDK, `claude-opus-5-5`). It keeps the conversation history.
   - `personality.md` is the system prompt. Replies are spoken, so they are short and contain no markdown.
+  - `stt.py`: `Listener` uses energy-based voice detection with sounddevice at 16 kHz, then a swappable engine (`faster-whisper`, base.en, int8 on CPU). The mic is off while Crimson speaks, so there's no echo.
+  - `__main__.py`: the commands `talk` (the default, hands-free), `chat`, `voices`, and `say`.
   - `tts.py`: `Voice` speaks each reply sentence by sentence while it streams. Engines: `say` (the default: the macOS voice in SAY_VOICE, which is Daniel, British male) and `fish` (optional; Fish Audio PCM streaming through `audio.py`).
   - Voice choice: the user does NOT want a Jarvis clone. They want the old build's voice, which was Chrome's "Google UK English Male" (Web Speech API). The dashboard (Stage 4) should speak in the browser with that voice. In the terminal, Daniel is the closest match.
 - `.env` holds the real keys. It is gitignored. Never print it, and never ask the user to paste keys into chat.
@@ -25,6 +27,6 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
 ## Build stages
 1. Terminal text chat: done.
 2. Spoken replies: done (Mac `say` with Daniel; Fish is optional).
-3. STT with faster-whisper.
+3. Hands-free speech-to-text (faster-whisper): done.
 4. Web dashboard HUD.
 5. Extras: wake word, memory, and tools.

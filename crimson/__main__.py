@@ -1,14 +1,26 @@
 """Run Crimson.
 
+    python -m crimson talk            hands-free: talk out loud, it answers out loud
     python -m crimson chat            type to Crimson; it answers out loud
     python -m crimson chat --quiet    same, text only
+    python -m crimson voices          pick a voice style and voice
     python -m crimson say "text"      speak a line (voice test)
 """
+import re
 import sys
 
 from .brain import Brain, BrainError
 
 RED, DIM, RESET = "\033[38;5;160m", "\033[2m", "\033[0m"
+# Said out loud to end talk mode
+GOODBYE = re.compile(r"\b(goodbye|good night|stop listening|go to sleep|shut down)\b", re.I)
+
+
+def start_brain():
+    try:
+        return Brain()
+    except BrainError as e:
+        sys.exit(f"Crimson can't start: {e}")
 
 
 def make_voice(quiet):
@@ -18,14 +30,41 @@ def make_voice(quiet):
     return Voice()
 
 
-def chat(quiet=False):
+def reply(brain, voice, text):
+    """Stream Crimson's answer to the screen and the speaker. Ctrl+C cuts it off."""
+    print(f"{RED}crimson ›{RESET} ", end="", flush=True)
     try:
-        brain = Brain()
-    except BrainError as e:
-        sys.exit(f"Crimson can't start: {e}")
+        try:
+            for chunk in brain.stream(text):
+                print(chunk, end="", flush=True)
+                if voice:
+                    voice.feed(chunk)
+            print()
+        except BrainError as e:
+            print(f"\n{DIM}[{e}]{RESET}")
+            if voice:
+                voice.feed(e.spoken)
+        if voice:
+            for err in voice.flush():
+                print(f"{DIM}[voice] {err}{RESET}")
+    except KeyboardInterrupt:   # stop talking, keep Crimson open
+        if voice:
+            voice.stop()
+        print()
+
+
+def handle_voice_command(brain):
+    from . import voices
+    if voices.pick():
+        brain.backend.reset()   # a new style changes how Crimson talks
+
+
+def chat(quiet=False):
+    brain = start_brain()
     voice = make_voice(quiet)
     mode = "text only" if voice is None else f"voice: {voice.engine.name}"
-    print(f"{RED}CRIMSON{RESET} {DIM}online ({brain.backend.name}, {mode}). Type to talk, Ctrl+C or 'exit' to quit.{RESET}")
+    print(f"{RED}CRIMSON{RESET} {DIM}online ({brain.backend.name}, {mode}). "
+          f"Type to talk, /voice to change voice, Ctrl+C or 'exit' to quit.{RESET}")
     while True:
         try:
             text = input("\nyou › ").strip()
@@ -37,35 +76,44 @@ def chat(quiet=False):
         if text.lower() in ("exit", "quit", "bye"):
             break
         if text.lower() in ("/voice", "/voices"):
-            from . import voices
-            if voices.pick():
-                brain.backend.reset()   # a new style changes how Crimson talks
+            handle_voice_command(brain)
             continue
-        print(f"{RED}crimson ›{RESET} ", end="", flush=True)
+        reply(brain, voice, text)
+
+
+def talk():
+    """Hands-free loop: listen, think, speak. The mic is off while Crimson talks, so it never hears itself."""
+    from .stt import Listener
+    print(f"{DIM}Loading speech recognition...{RESET}", flush=True)
+    listener = Listener()
+    brain = start_brain()
+    voice = make_voice(False)
+    print(f"{RED}CRIMSON{RESET} {DIM}listening ({brain.backend.name}, ears: {listener.engine.name} "
+          f"{listener.engine.model_name}, voice: {voice.engine.name}). "
+          f"Just talk. Say 'goodbye' or press Ctrl+C to stop.{RESET}")
+    voice.say("Online and listening.")
+    while True:
         try:
-            for chunk in brain.stream(text):
-                print(chunk, end="", flush=True)
-                if voice:
-                    voice.feed(chunk)
+            print(f"\n{DIM}● listening...{RESET}", end="\r", flush=True)
+            text = listener.listen(on_start=lambda: print(f"{DIM}● hearing you... {RESET}", end="\r", flush=True))
+        except KeyboardInterrupt:
             print()
-        except BrainError as e:
-            print(f"\n{DIM}[{e}]{RESET}")
-            if voice:
-                voice.feed(e.spoken)
-        except KeyboardInterrupt:   # Ctrl+C while it's talking: stop talking, keep the chat open
-            if voice:
-                voice.stop()
-            print()
+            break
+        if not text:
             continue
-        if voice:
-            for err in voice.flush():
-                print(f"{DIM}[voice] {err}{RESET}")
+        print(f"you › {text}          ")
+        if GOODBYE.search(text):
+            voice.say("Signing off.")
+            break
+        reply(brain, voice, text)
 
 
 def main():
     args = sys.argv[1:]
-    cmd = args[0] if args else "chat"
-    if cmd == "chat":
+    cmd = args[0] if args else "talk"
+    if cmd == "talk":
+        talk()
+    elif cmd == "chat":
         chat(quiet="--quiet" in args)
     elif cmd == "voices":
         from . import voices
