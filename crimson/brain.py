@@ -23,7 +23,9 @@ def system_prompt():
     """The personality plus the current voice style's manner (Butler or Hype, see voices.py)."""
     from .voices import manner
     return f"{PERSONALITY}\n\nYour speaking style right now: {manner()}"
-WORK_DIR = config.DATA_DIR / "brain"   # empty folder Claude Code runs in, so it never sees your files
+# Empty folder Claude Code runs in. It must be OUTSIDE ~/Crimson: Claude Code reads any CLAUDE.md
+# in its folder or the folders above it, and Crimson should never see the project notes or your files.
+WORK_DIR = config.Path.home() / "Library" / "Application Support" / "Crimson" / "brain"
 
 
 class BrainError(Exception):

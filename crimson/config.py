@@ -1,6 +1,6 @@
 """Settings for Crimson, read from ~/Crimson/.env (real environment variables win)."""
 import os
-from pathlib import Path
+from pathlib import Path  # noqa: F401  (brain.py uses config.Path)
 
 ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = ROOT / ".env"

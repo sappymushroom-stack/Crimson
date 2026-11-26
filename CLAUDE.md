@@ -3,14 +3,18 @@
 A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). The owner edits and runs this code themselves, so keep it simple, readable, and modular.
 
 ## Layout
+- `crimson` (an alias in ~/.zshrc pointing at `scripts/crimson`) is the entry point. With no argument it runs `scripts/run.sh`, which starts the dashboard server in the background (logs/server.log) and opens a Chrome `--app` window using `browser-profile/`. `crimson stop|restart|talk|chat|voices|say` are the other commands.
 - `crimson/` is the Python package. Run it with `.venv/bin/python -m crimson <cmd>`.
+  - `server.py` is the dashboard backend: FastAPI and one WebSocket (`/ws`) on 127.0.0.1:PORT (7777). The page sends text or 16 kHz int16 PCM; the server transcribes and streams `delta` events back. Origins other than localhost are refused.
   - `config.py` reads `.env`. Real environment variables take priority.
+  - `brain.py`: Claude Code runs in `~/Library/Application Support/Crimson/brain`. That folder must stay outside ~/Crimson, or Claude Code reads this CLAUDE.md as context.
   - `brain.py` holds the swappable backends `claude-code` (the default: the Claude subscription through a warm `claude -p` stream-json process) and `api` (the Anthropic SDK, `claude-opus-5-5`). It keeps the conversation history.
   - `personality.md` is the system prompt. Replies are spoken, so they are short and contain no markdown.
   - `stt.py`: `Listener` uses energy-based voice detection with sounddevice at 16 kHz, then a swappable engine (`faster-whisper`, base.en, int8 on CPU). The mic is off while Crimson speaks, so there's no echo.
   - `__main__.py`: the commands `talk` (the default, hands-free), `chat`, `voices`, and `say`.
   - `tts.py`: `Voice` speaks each reply sentence by sentence while it streams. Engines: `say` (the default: the macOS voice in SAY_VOICE, which is Daniel, British male) and `fish` (optional; Fish Audio PCM streaming through `audio.py`).
   - Voice choice: the user does NOT want a Jarvis clone. They want the old build's voice, which was Chrome's "Google UK English Male" (Web Speech API). The dashboard (Stage 4) should speak in the browser with that voice. In the terminal, Daniel is the closest match.
+- `web/` (index.html, app.js, style.css) is the HUD. The browser owns the mic (an AudioWorklet at 16 kHz, push-to-talk, and hands-free energy voice detection) and speaks with speechSynthesis, using the Chrome/macOS voices chosen in ⚙.
 - `.env` holds the real keys. It is gitignored. Never print it, and never ask the user to paste keys into chat.
 - The venv is `.venv/` (Python 3.12 from uv, not system Python).
 
@@ -28,5 +32,5 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
 1. Terminal text chat: done.
 2. Spoken replies: done (Mac `say` with Daniel; Fish is optional).
 3. Hands-free speech-to-text (faster-whisper): done.
-4. Web dashboard HUD.
+4. Web dashboard HUD: done.
 5. Extras: wake word, memory, and tools.

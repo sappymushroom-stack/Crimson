@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crimson</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-status="idle">
+<header>
+  <div class="brand"><span class="dot"></span>CRIMSON</div>
+  <div class="chips">
+    <span class="chip" id="statusChip">IDLE</span>
+    <span class="chip dim" id="brainChip">BRAIN —</span>
+    <span class="chip dim" id="earsChip">EARS —</span>
+  </div>
+  <button class="icon" id="settingsBtn" title="Voice settings" aria-label="Voice settings">⚙</button>
+</header>
+
+<main>
+  <section class="core" aria-label="Status">
+    <div class="reactor" id="reactor">
+      <svg viewBox="0 0 200 200" aria-hidden="true">
+        <circle class="r1" cx="100" cy="100" r="92"/>
+        <circle class="r2" cx="100" cy="100" r="78"/>
+        <circle class="r3" cx="100" cy="100" r="64"/>
+        <g class="ticks"></g>
+        <circle class="heart" id="heart" cx="100" cy="100" r="34"/>
+      </svg>
+      <div class="state" id="stateLabel">STANDING BY</div>
+    </div>
+    <div class="live" id="liveLine" aria-live="polite"></div>
+  </section>
+
+  <section class="log" aria-label="Transcript">
+    <div class="log-head">TRANSCRIPT</div>
+    <div class="msgs" id="msgs"></div>
+  </section>
+</main>
+
+<footer>
+  <button class="ptt" id="ptt" title="Hold to talk (or hold Space)">
+    <span class="ptt-ring"></span><span class="ptt-label">HOLD TO TALK</span>
+  </button>
+  <label class="toggle" title="Listen continuously and reply when you pause">
+    <input type="checkbox" id="handsFree"><span>HANDS-FREE</span>
+  </label>
+  <form id="textForm" autocomplete="off">
+    <input id="textIn" placeholder="Type to Crimson…" aria-label="Message">
+    <button type="submit">SEND</button>
+  </form>
+  <button class="stop" id="stopBtn" title="Stop talking (Esc)">STOP</button>
+</footer>
+
+<aside class="panel" id="panel" hidden>
+  <div class="panel-head">VOICE <button class="icon" id="closePanel" aria-label="Close">×</button></div>
+  <label>Style<select id="styleSel"></select></label>
+  <label>Voice<select id="voiceSel"></select></label>
+  <label>Speed <span id="rateVal"></span><input type="range" id="rate" min="0.7" max="1.5" step="0.05"></label>
+  <button id="testVoice">TEST VOICE</button>
+  <p class="hint">Voices come from Chrome and macOS. More: System Settings → Accessibility → Spoken Content → Manage Voices.</p>
+</aside>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

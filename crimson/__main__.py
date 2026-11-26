@@ -1,6 +1,7 @@
 """Run Crimson.
 
-    python -m crimson talk            hands-free: talk out loud, it answers out loud
+    python -m crimson serve           the web dashboard at http://localhost:7777
+    python -m crimson talk            hands-free in the terminal: talk out loud, it answers out loud
     python -m crimson chat            type to Crimson; it answers out loud
     python -m crimson chat --quiet    same, text only
     python -m crimson voices          pick a voice style and voice
@@ -111,7 +112,10 @@ def talk():
 def main():
     args = sys.argv[1:]
     cmd = args[0] if args else "talk"
-    if cmd == "talk":
+    if cmd == "serve":
+        from .server import serve
+        serve()
+    elif cmd == "talk":
         talk()
     elif cmd == "chat":
         chat(quiet="--quiet" in args)

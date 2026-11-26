@@ -106,8 +106,11 @@ class Listener:
         audio = self.record(on_start=on_start, timeout=timeout)
         if audio is None:
             return ""
-        text = self.engine.transcribe(audio)
-        # Whisper sometimes "hears" these in silence or noise
-        if text.lower().strip(" .!?") in ("", "you", "thanks for watching", "thank you for watching"):
-            return ""
-        return text
+        return clean(self.engine.transcribe(audio))
+
+
+def clean(text):
+    """Drop the phrases Whisper sometimes 'hears' in silence or noise."""
+    if text.lower().strip(" .!?") in ("", "you", "thanks for watching", "thank you for watching"):
+        return ""
+    return text.strip()

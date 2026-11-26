@@ -1,0 +1,14 @@
+#!/bin/bash
+# The `crimson` command (alias in ~/.zshrc).
+#   crimson            start the dashboard and open its window
+#   crimson stop       stop the dashboard
+#   crimson talk       hands-free in the terminal
+#   crimson chat       type in the terminal
+#   crimson voices     pick a voice (terminal)
+HERE="$HOME/Crimson"
+case "$1" in
+  ""|start) exec "$HERE/scripts/run.sh" ;;
+  stop)     exec "$HERE/scripts/stop.sh" ;;
+  restart)  "$HERE/scripts/stop.sh"; sleep 1; exec "$HERE/scripts/run.sh" ;;
+  *)        cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson "$@" ;;
+esac

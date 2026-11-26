@@ -8,3 +8,7 @@ httpx>=0.27        # only for the optional Fish Audio engine
 # Ears
 faster-whisper>=1.0   # local Whisper speech-to-text
 numpy>=1.26
+
+# Dashboard
+fastapi>=0.115
+uvicorn[standard]>=0.30
