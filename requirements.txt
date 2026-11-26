@@ -12,3 +12,4 @@ numpy>=1.26
 # Dashboard
 fastapi>=0.115
 uvicorn[standard]>=0.30
+pillow>=10   # only for scripts/make_icon.py

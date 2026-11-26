@@ -6,7 +6,10 @@ A voice-first, Jarvis-style assistant that runs on this Mac.
 
 ## Run it
 
-Open a new Terminal window and type:
+**Easiest:** double-click **Crimson** on your Desktop, or open it from Spotlight (Cmd+Space, type "Crimson") or from
+Applications in your home folder. You can drag it into the Dock. It starts Crimson and opens the dashboard.
+
+Or open a new Terminal window and type:
 
 ```bash
 crimson
@@ -52,6 +55,11 @@ Just ask naturally. Each skill is its own file in `crimson/skills/`.
 or edit what Crimson knows, or delete them to wipe its memory. Neither is ever committed to git.
 
 **Adding a skill:** copy any file in `crimson/skills/`, change its `TOOLS`, and restart Crimson (`crimson restart`).
+
+## The Crimson app
+
+`~/Applications/Crimson.app` is a small launcher for `scripts/run.sh`. If it ever breaks or goes missing, rebuild it with
+`~/Crimson/scripts/make_app.sh` (the icon is drawn by `scripts/make_icon.py`). Its log is `logs/app.log`.
 
 ## Backup
 

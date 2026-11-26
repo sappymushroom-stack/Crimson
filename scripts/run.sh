@@ -6,6 +6,16 @@ PORT="$(grep -E '^PORT=' .env 2>/dev/null | cut -d= -f2)"; PORT="${PORT:-7777}"
 URL="http://localhost:$PORT"
 mkdir -p logs
 
+# Arm the kill switches from the older Crimson pieces, as the old launcher did (each runs once, in the background).
+#   Control+Option+Esc stops screen control; Control+Shift+Delete stops the auto-reply bot.
+if [ -d "$HERE/hands/CrimsonHands.app" ] && ! pgrep -f "CrimsonHands.app/Contents/MacOS/hands killswitch" >/dev/null; then
+  open -g -a "$HERE/hands/CrimsonHands.app" --args killswitch
+fi
+AR_KILL="$HERE/projects/lebron-auto-reply/AutoReplyKill.app"
+if [ -d "$AR_KILL" ] && ! pgrep -f "AutoReplyKill.app/Contents/MacOS/autoreply-kill" >/dev/null; then
+  open -g -a "$AR_KILL"
+fi
+
 if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
   echo "Starting Crimson..."
   nohup "$HERE/.venv/bin/python" -m crimson serve >> logs/server.log 2>&1 &

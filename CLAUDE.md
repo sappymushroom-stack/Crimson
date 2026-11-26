@@ -27,6 +27,11 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
 - `browser-profile/` and `data/agents.json` belong to the old build.
 - `_old/` holds the previous single-file build (server.py and index.html on port 7777), kept for reference.
 
+## Mac app
+- `~/Applications/Crimson.app` (with a ~/Desktop/Crimson symlink) is an osacompile AppleScript applet that runs `scripts/run.sh`. Rebuild it with `scripts/make_app.sh`; the previous copy goes to `_old/Crimson-previous.app`.
+- `run.sh` also arms the old kill switches (CrimsonHands and AutoReplyKill), as the old start-crimson.sh did.
+- `~/Library/LaunchAgents/com.crimson.start.plist` (from the old build) still points at the removed `~/Crimson/start-crimson.sh`. Ask the user before repointing or removing it.
+
 ## Backup
 - Private GitHub repo: https://github.com/sappymushroom-stack/Crimson (remote `origin`, branch `main`). Commit after each working milestone, then `git push`.
 - `gh` (GitHub CLI) is at ~/.local/bin/gh and signed in. Git uses it for HTTPS credentials.
