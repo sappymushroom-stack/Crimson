@@ -632,12 +632,24 @@ def osa(script, *args, timeout=30):
     return out.stdout.strip()
 
 
+def open_contacts():
+    """AppleScript can't reach Contacts while it's closed (error -600), so open it in the background first."""
+    if subprocess.run(["pgrep", "-x", "Contacts"], capture_output=True).returncode:
+        subprocess.run(["open", "-g", "-a", "Contacts"], capture_output=True)
+        for _ in range(20):
+            time.sleep(0.25)
+            if not subprocess.run(["pgrep", "-x", "Contacts"], capture_output=True).returncode:
+                time.sleep(1)  # give it a moment to answer AppleScript
+                break
+
+
 def resolve_recipient(to):
     """A phone number or email is used as-is; anything else is looked up in Contacts. Returns (handle, name) or (None, problem)."""
     to = to.strip()
     digits = re.sub(r"[^\d+]", "", to)
     if "@" in to or (len(re.sub(r"\D", "", to)) >= 7 and len(digits) >= len(re.sub(r"\s", "", to)) - 4):
         return (to if "@" in to else digits), to
+    open_contacts()
     try:
         rows = [r.split("\t") for r in osa(FIND_CONTACT, to).splitlines() if r.count("\t") == 3]
     except Exception as e:
@@ -882,6 +894,23 @@ def do_autoreply(a, on):
         if on:
             if not who:
                 return 400, {"ok": False, "message": "Who should I auto-reply to?", "say": True}
+            # Already set up (e.g. turning it back on after the kill switch): reuse the saved chat, no lookups.
+            # A group can be renamed in Messages, and Contacts may be closed, so looking it up again can fail.
+            saved = next((n for n, c in cfg["contacts"].items() if n.lower() == who.lower() or
+                          (c.get("group") and ar_group_key(n) == ar_group_key(who))), None)
+            if saved and want_group in (None, bool(cfg["contacts"][saved].get("group"))):
+                entry = cfg["contacts"][saved]
+                if entry.get("group") and (not entry.get("enabled") or os.path.exists(AR_KILLED)):
+                    entry["since"] = time.time()  # answer only texts from now on, never ones sent while it was off
+                entry["enabled"] = True
+                ar_save(cfg)
+                if os.path.exists(AR_KILLED):
+                    os.remove(AR_KILLED)
+                ok, err = ar_start()
+                if not ok:
+                    return 500, {"ok": False, "message": err, "say": True}
+                label = f"the group chat {saved}" if entry.get("group") else saved
+                return 200, {"ok": True, "message": f"Auto-reply is on for {label}. Control+Shift+Delete stops it instantly."}
             groups = []
             if want_group is not False:
                 try:
