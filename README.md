@@ -53,6 +53,12 @@ or edit what Crimson knows, or delete them to wipe its memory. Neither is ever c
 
 **Adding a skill:** copy any file in `crimson/skills/`, change its `TOOLS`, and restart Crimson (`crimson restart`).
 
+## Backup
+
+The code is backed up to a private GitHub repo: https://github.com/sappymushroom-stack/Crimson.
+After you change something: `cd ~/Crimson && git add -A && git commit -m "what changed" && git push`.
+Your `.env`, memory, notes and logs are never uploaded.
+
 ## Setup (first time, or on a new Mac)
 
 ```bash

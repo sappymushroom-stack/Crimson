@@ -27,6 +27,10 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
 - `browser-profile/` and `data/agents.json` belong to the old build.
 - `_old/` holds the previous single-file build (server.py and index.html on port 7777), kept for reference.
 
+## Backup
+- Private GitHub repo: https://github.com/sappymushroom-stack/Crimson (remote `origin`, branch `main`). Commit after each working milestone, then `git push`.
+- `gh` (GitHub CLI) is at ~/.local/bin/gh and signed in. Git uses it for HTTPS credentials.
+
 ## Mac quirks
 - The Xcode license may not be accepted, which blocks `/usr/bin/git` and `/usr/bin/python3`. Until it is, use `/Library/Developer/CommandLineTools/usr/bin/git`.
 - There is no Homebrew yet.
