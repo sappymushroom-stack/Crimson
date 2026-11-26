@@ -1,6 +1,8 @@
 """Run Crimson.
 
-    python -m crimson chat     text chat in the terminal (Stage 1)
+    python -m crimson chat            type to Crimson; it answers out loud
+    python -m crimson chat --quiet    same, text only
+    python -m crimson say "text"      speak a line (voice test)
 """
 import sys
 
@@ -9,12 +11,21 @@ from .brain import Brain, BrainError
 RED, DIM, RESET = "\033[38;5;160m", "\033[2m", "\033[0m"
 
 
-def chat():
+def make_voice(quiet):
+    if quiet:
+        return None
+    from .tts import Voice
+    return Voice()
+
+
+def chat(quiet=False):
     try:
         brain = Brain()
     except BrainError as e:
         sys.exit(f"Crimson can't start: {e}")
-    print(f"{RED}CRIMSON{RESET} {DIM}online ({brain.backend.name}). Type to talk, Ctrl+C or 'exit' to quit.{RESET}")
+    voice = make_voice(quiet)
+    mode = "text only" if voice is None else f"voice: {voice.engine.name}"
+    print(f"{RED}CRIMSON{RESET} {DIM}online ({brain.backend.name}, {mode}). Type to talk, Ctrl+C or 'exit' to quit.{RESET}")
     while True:
         try:
             text = input("\nyou › ").strip()
@@ -29,15 +40,32 @@ def chat():
         try:
             for chunk in brain.stream(text):
                 print(chunk, end="", flush=True)
+                if voice:
+                    voice.feed(chunk)
             print()
         except BrainError as e:
             print(f"\n{DIM}[{e}]{RESET}")
+            if voice:
+                voice.feed(e.spoken)
+        except KeyboardInterrupt:   # Ctrl+C while it's talking: stop talking, keep the chat open
+            if voice:
+                voice.stop()
+            print()
+            continue
+        if voice:
+            for err in voice.flush():
+                print(f"{DIM}[voice] {err}{RESET}")
 
 
 def main():
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "chat"
+    args = sys.argv[1:]
+    cmd = args[0] if args else "chat"
     if cmd == "chat":
-        chat()
+        chat(quiet="--quiet" in args)
+    elif cmd == "say":
+        from .tts import Voice
+        for err in Voice().say(" ".join(args[1:]) or "Crimson online. All systems nominal."):
+            print(f"[voice] {err}")
     else:
         sys.exit(__doc__)
 

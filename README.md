@@ -2,14 +2,19 @@
 
 A voice-first, Jarvis-style assistant that runs on this Mac.
 
-**Status:** Stage 1 of 5 is working: a text chat with Claude in the terminal.
+**Status:** Stages 1 and 2 of 5 are working: chat with Claude in the terminal, with replies spoken out loud.
 
 ## Run it
 
 ```bash
 cd ~/Crimson
-.venv/bin/python -m crimson chat
+.venv/bin/python -m crimson chat            # type, and it answers out loud
+.venv/bin/python -m crimson chat --quiet    # text only
+.venv/bin/python -m crimson say "Testing"   # voice check
 ```
+
+Press Ctrl+C while it's talking to stop the speech. Change the voice with `SAY_VOICE` and `SAY_RATE` in `.env`;
+`say -v '?'` lists every voice on this Mac.
 
 ## Setup (first time)
 
