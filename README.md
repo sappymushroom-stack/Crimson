@@ -2,7 +2,7 @@
 
 A voice-first, Jarvis-style assistant that runs on this Mac.
 
-**Status:** Stages 1 to 4 of 5 are working: a web dashboard (plus terminal modes) where you talk or type to Crimson and it answers out loud.
+**Status:** All 5 stages are working: a web dashboard (plus terminal modes) where you talk or type to Crimson, it answers out loud, it remembers things between sessions, and it can use skills.
 
 ## Run it
 
@@ -19,6 +19,7 @@ That starts Crimson and opens its dashboard in its own Chrome window (http://loc
 | `crimson` | Start the dashboard and open its window |
 | `crimson stop` / `crimson restart` | Stop or restart the dashboard server |
 | `crimson talk` | Hands-free in the terminal (say "goodbye" to stop) |
+| `crimson talk --wake` | Same, but only answers when you say "Crimson" |
 | `crimson chat` | Type in the terminal; add `--quiet` for text only |
 | `crimson voices` | Pick a voice style and voice for the terminal modes |
 | `crimson say "text"` | Speak one line (voice test) |
@@ -27,10 +28,30 @@ That starts Crimson and opens its dashboard in its own Chrome window (http://loc
 
 - **Hold to talk:** hold the round button, or hold the **Space bar**, while you speak, then let go.
 - **Hands-free:** tick it, and Crimson listens all the time. It replies when you pause, and ignores the mic while it's talking.
+- **Wake word:** with hands-free on, tick it and Crimson only answers when you say its name: "Crimson, what's the time?",
+  or "Crimson" on its own, then your question. Anything else is ignored and never shown.
 - **Type** in the box as a fallback. Press **Esc** or **Stop** to cut Crimson off mid-sentence.
 - **⚙ Voice:** choose the style (Butler: calm British; Hype: high-energy American), the voice, and the speed.
   In Chrome, Butler defaults to **Google UK English Male**, the voice the old Crimson used.
 - The ring shows what Crimson is doing: standing by, listening, recording, transcribing, thinking, or speaking.
+
+## What Crimson can do (skills)
+
+Just ask naturally. Each skill is its own file in `crimson/skills/`.
+
+| Skill | Try saying |
+|---|---|
+| Time and date | "What time is it?" or "What's the date?" |
+| Weather (Open-Meteo, no key needed) | "What's the weather tomorrow?" or "Weather in Chicago?" Set your home city with `WEATHER_PLACE` in `.env`. |
+| Open or quit apps | "Open Spotify." or "Quit Safari." |
+| Notes (`~/Crimson/notes`) | "Take a note called groceries: eggs and milk." "What's on my groceries note?" "Search my notes for passport." |
+| Memory | "Remember that my gym is at 6." "Forget the gym thing." |
+
+**Memory:** facts you ask Crimson to remember are kept in `data/memory.json`, and the last 15 exchanges in
+`data/history.json`, so Crimson picks up where you left off after a restart. They're plain files: open them to see
+or edit what Crimson knows, or delete them to wipe its memory. Neither is ever committed to git.
+
+**Adding a skill:** copy any file in `crimson/skills/`, change its `TOOLS`, and restart Crimson (`crimson restart`).
 
 ## Setup (first time, or on a new Mac)
 
@@ -60,6 +81,7 @@ with `claude auth status`; if it isn't, run `claude auth login`.
 - `LISTEN_PAUSE` (terminal): seconds of silence that end your turn. The default is 0.9.
 - `LISTEN_SENSITIVITY` (terminal): how much louder than the room you need to be. The default is 3.0; lower it if Crimson misses you.
 - `PORT`: the dashboard port. The default is 7777.
+- `WEATHER_PLACE`, `NOTES_DIR`, `SKILLS_OFF`, `WAKE_WINDOW`: see `.env.example`.
 
 ## Common problems
 
@@ -69,4 +91,5 @@ with `claude auth status`; if it isn't, run `claude auth login`.
 - **Crimson doesn't hear you**: check the microphone permissions above.
 - **No voice in the dashboard**: open ⚙ Voice and make sure it isn't set to "Voice replies: off". Then click Test Voice.
 - **`crimson: command not found`**: open a new Terminal window, or run `source ~/.zshrc`.
+- **The wake word misses you**: Whisper sometimes mishears "Crimson". Speak the name clearly, or turn the wake word off.
 - **Brain errors**: details are in `logs/claude-code.log`.

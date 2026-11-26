@@ -15,14 +15,14 @@ let style = "butler";
 let greet = "Ready when you are.";
 let currentReply = null;
 
-const LABELS = { idle: "STANDING BY", listening: "LISTENING", recording: "RECORDING",
+const LABELS = { idle: "STANDING BY", listening: "LISTENING", waiting: "SAY \u201CCRIMSON\u201D", recording: "RECORDING",
                  transcribing: "TRANSCRIBING", thinking: "THINKING", speaking: "SPEAKING" };
 
 function view() {
   if (recording) return "recording";
   if (speaking > 0) return "speaking";
   if (serverStatus !== "idle") return serverStatus;
-  return $("handsFree").checked ? "listening" : "idle";
+  return $("handsFree").checked ? ($("wakeWord").checked ? "waiting" : "listening") : "idle";
 }
 function render() {
   const s = view();
@@ -74,6 +74,7 @@ function handle(m) {
       $("styleSel").innerHTML = Object.entries(m.styles)
         .map(([k, label]) => `<option value="${k}">${label}</option>`).join("");
       $("styleSel").value = style;
+      $("wakeWord").checked = !!m.wake; render();
       buildVoiceMenu();
       break;
     case "ears": earsChip(m.ears, m.ready); break;
@@ -86,6 +87,7 @@ function handle(m) {
       break;
     case "reply_end": speech.flush(); currentReply = null; break;
     case "error": addMsg("SYSTEM", m.message, "err"); if (m.spoken) speech.say(m.spoken); break;
+    case "say": speech.say(m.text); break;
     case "heard_nothing": live("Didn't catch that."); setTimeout(() => live(""), 2000); break;
   }
 }
@@ -228,7 +230,7 @@ function onFrame(f) {
   const length = vad.chunks.length * secs;
   if (vad.quiet >= 0.9 || length > 30) {
     const chunks = vad.chunks; vadReset(); live("");
-    if (length - vad.quiet > 0.25) sendAudio(chunks);
+    if (length - vad.quiet > 0.25) { send({ type: "audio", source: "handsfree" }); sendAudio(chunks); }
   }
 }
 
@@ -275,6 +277,7 @@ $("handsFree").addEventListener("change", async e => {
   vadReset(); render();
 });
 
+$("wakeWord").addEventListener("change", e => { send({ type: "wake", on: e.target.checked }); render(); });
 $("settingsBtn").addEventListener("click", () => { $("panel").hidden = !$("panel").hidden; });
 $("closePanel").addEventListener("click", () => { $("panel").hidden = true; });
 $("styleSel").addEventListener("change", e => { speech.stop(); send({ type: "style", style: e.target.value }); });

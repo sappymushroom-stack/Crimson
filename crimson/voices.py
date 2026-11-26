@@ -22,7 +22,7 @@ STYLES = {
         "rate": 185,
         "greet": "Voice calibrated. Ready when you are.",
         "manner": "a composed, precise British AI butler: polished, calm, quietly confident, "
-                  "with a light touch of dry wit.",
+                  "with a light touch of dry wit. Never say sir, madam or any title; just talk to them directly.",
     },
     "hype": {
         "label": "Hype (high-energy American male)",

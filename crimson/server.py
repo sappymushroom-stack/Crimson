@@ -9,8 +9,10 @@ Messages from the page:
   <binary>                               16 kHz mono 16-bit PCM of something said
   {"type": "style", "style": "hype"}     change voice style (Butler / Hype)
   {"type": "stop"}                       stop the current reply
+  {"type": "audio", "source": "handsfree"}  sent just before hands-free audio (wake word applies to it)
+  {"type": "wake", "on": true}           wake word on/off
 Messages to the page:
-  hello, status, user, reply_start, delta, reply_end, error, ears, settings
+  hello, status, user, reply_start, delta, reply_end, error, ears, settings, say
 
 Only listens on this computer (127.0.0.1).
 """
@@ -26,11 +28,13 @@ from fastapi.staticfiles import StaticFiles
 
 from . import config, voices
 from .brain import Brain, BrainError
+from .wake import Wake
 
 app = FastAPI()
 S = {"brain": None, "brain_error": None, "stt": None, "ears": "loading", "loop": None, "cancel": False}
 CLIENTS = set()
 TURN = threading.Lock()
+WAKE = Wake()
 ALLOWED_ORIGINS = {f"http://localhost:{config.PORT}", f"http://127.0.0.1:{config.PORT}"}
 
 
@@ -53,7 +57,8 @@ def emit(**msg):
 def settings_msg():
     return {"type": "settings", "style": voices.current_style(),
             "styles": {k: v["label"] for k, v in voices.STYLES.items()},
-            "greet": voices.STYLES[voices.current_style()]["greet"]}
+            "greet": voices.STYLES[voices.current_style()]["greet"],
+            "wake": bool(voices.load().get("wake"))}
 
 
 # ------------------------------------------------------------------ background work
@@ -88,7 +93,7 @@ def run_turn(text):
         emit(type="status", status="idle")
 
 
-def transcribe_then_reply(pcm_bytes):
+def transcribe_then_reply(pcm_bytes, handsfree=False):
     if S["stt"] is None:
         emit(type="error", message="Speech recognition is still loading.", spoken="My ears are still warming up.")
         return
@@ -100,6 +105,15 @@ def transcribe_then_reply(pcm_bytes):
         emit(type="status", status="idle")
         emit(type="heard_nothing")
         return
+    if handsfree and voices.load().get("wake"):
+        woken, text = WAKE.check(text)
+        if not woken:                      # not for Crimson: ignore it, show nothing
+            emit(type="status", status="idle")
+            return
+        if not text:                       # just the name: answer the next thing said
+            emit(type="status", status="idle")
+            emit(type="say", text="Yes?")
+            return
     run_turn(text)
 
 
@@ -130,6 +144,7 @@ async def ws_endpoint(ws: WebSocket):
         return
     await ws.accept()
     CLIENTS.add(ws)
+    next_audio_handsfree = False
     brain = S["brain"]
     await ws.send_text(json.dumps({
         "type": "hello",
@@ -145,7 +160,8 @@ async def ws_endpoint(ws: WebSocket):
             if msg.get("type") == "websocket.disconnect":
                 break
             if msg.get("bytes"):
-                start(transcribe_then_reply, msg["bytes"])
+                start(transcribe_then_reply, msg["bytes"], next_audio_handsfree)
+                next_audio_handsfree = False
                 continue
             data = json.loads(msg.get("text") or "{}")
             kind = data.get("type")
@@ -153,6 +169,11 @@ async def ws_endpoint(ws: WebSocket):
                 start(run_turn, data["text"].strip())
             elif kind == "stop":
                 S["cancel"] = True
+            elif kind == "audio":
+                next_audio_handsfree = data.get("source") == "handsfree"
+            elif kind == "wake":
+                voices.save(wake=bool(data.get("on")))
+                await _send_all(settings_msg())
             elif kind == "style" and data.get("style") in voices.STYLES:
                 voices.save(style=data["style"], voice=None, rate=None)
                 if S["brain"]:

@@ -2,6 +2,7 @@
 
     python -m crimson serve           the web dashboard at http://localhost:7777
     python -m crimson talk            hands-free in the terminal: talk out loud, it answers out loud
+    python -m crimson talk --wake     same, but only answers when you say "Crimson"
     python -m crimson chat            type to Crimson; it answers out loud
     python -m crimson chat --quiet    same, text only
     python -m crimson voices          pick a voice style and voice
@@ -82,16 +83,20 @@ def chat(quiet=False):
         reply(brain, voice, text)
 
 
-def talk():
+def talk(wake=False):
     """Hands-free loop: listen, think, speak. The mic is off while Crimson talks, so it never hears itself."""
     from .stt import Listener
     print(f"{DIM}Loading speech recognition...{RESET}", flush=True)
     listener = Listener()
+    waker = None
+    if wake:
+        from .wake import Wake
+        waker = Wake()
     brain = start_brain()
     voice = make_voice(False)
     print(f"{RED}CRIMSON{RESET} {DIM}listening ({brain.backend.name}, ears: {listener.engine.name} "
           f"{listener.engine.model_name}, voice: {voice.engine.name}). "
-          f"Just talk. Say 'goodbye' or press Ctrl+C to stop.{RESET}")
+          f"{'Say Crimson to wake me. ' if waker else 'Just talk. '}Say 'goodbye' or press Ctrl+C to stop.{RESET}")
     voice.say("Online and listening.")
     while True:
         try:
@@ -102,6 +107,13 @@ def talk():
             break
         if not text:
             continue
+        if waker:
+            woken, text = waker.check(text)
+            if not woken:
+                continue
+            if not text:
+                voice.say("Yes?")
+                continue
         print(f"you › {text}          ")
         if GOODBYE.search(text):
             voice.say("Signing off.")
@@ -116,7 +128,7 @@ def main():
         from .server import serve
         serve()
     elif cmd == "talk":
-        talk()
+        talk(wake="--wake" in args)
     elif cmd == "chat":
         chat(quiet="--quiet" in args)
     elif cmd == "voices":

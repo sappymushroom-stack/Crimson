@@ -23,3 +23,5 @@ data/agents.json
 # macOS
 .DS_Store
 data/settings.json
+data/history.json
+notes/

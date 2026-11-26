@@ -12,6 +12,9 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
   - `personality.md` is the system prompt. Replies are spoken, so they are short and contain no markdown.
   - `stt.py`: `Listener` uses energy-based voice detection with sounddevice at 16 kHz, then a swappable engine (`faster-whisper`, base.en, int8 on CPU). The mic is off while Crimson speaks, so there's no echo.
   - `__main__.py`: the commands `talk` (the default, hands-free), `chat`, `voices`, and `say`.
+  - `memory.py` holds facts (data/memory.json) and the last 15 exchanges (data/history.json). Both are gitignored, injected into the system prompt, and the history is reloaded on start.
+  - `skills/` has one module per skill. A module exports `TOOLS = {name: (description, fn)}` and/or `context()`. Claude calls a tool by writing `<<name {json}>>`; `Brain.stream` hides that text, runs it through `skills.run_calls`, and loops (up to 4 rounds). The skills are clock (context only), weather (Open-Meteo), apps (open/quit, Applications folders only), notes (~/Crimson/notes, gitignored), and remember (memory).
+  - `wake.py` is a transcript-based wake word ("Crimson" plus common mishearings). It applies only to hands-free audio: the dashboard sends `{"type":"audio","source":"handsfree"}` before the PCM, and the terminal uses `talk --wake`. Saying just the name arms it for WAKE_WINDOW seconds.
   - `tts.py`: `Voice` speaks each reply sentence by sentence while it streams. Engines: `say` (the default: the macOS voice in SAY_VOICE, which is Daniel, British male) and `fish` (optional; Fish Audio PCM streaming through `audio.py`).
   - Voice choice: the user does NOT want a Jarvis clone. They want the old build's voice, which was Chrome's "Google UK English Male" (Web Speech API). The dashboard (Stage 4) should speak in the browser with that voice. In the terminal, Daniel is the closest match.
 - `web/` (index.html, app.js, style.css) is the HUD. The browser owns the mic (an AudioWorklet at 16 kHz, push-to-talk, and hands-free energy voice detection) and speaks with speechSynthesis, using the Chrome/macOS voices chosen in ⚙.
@@ -33,4 +36,9 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
 2. Spoken replies: done (Mac `say` with Daniel; Fish is optional).
 3. Hands-free speech-to-text (faster-whisper): done.
 4. Web dashboard HUD: done.
-5. Extras: wake word, memory, and tools.
+5. Extras: done (wake word, memory, skills).
+
+## Next ideas
+- A dedicated wake-word engine (Porcupine) if transcript-based waking uses too much CPU.
+- A LaunchAgent to start at login (ask the user first).
+- More skills: calendar, music control, timers and reminders.
