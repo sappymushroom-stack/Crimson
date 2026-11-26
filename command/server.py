@@ -39,7 +39,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import urllib.request
 import xml.etree.ElementTree as ET
-from urllib.parse import quote, quote_plus, urlparse
+from urllib.parse import parse_qs, quote, quote_plus, urlparse
 
 COMMAND_DIR = os.path.dirname(os.path.abspath(__file__))
 HERE = os.path.dirname(COMMAND_DIR)            # ~/Crimson: data/, projects/, hands/ live here
@@ -1113,6 +1113,16 @@ def ask_with_lookups(prompt, ask):
 
 
 _window = {"id": None}   # newest open Crimson window (see /api/claim)
+_seen = {}               # window id -> last time that page checked in (it polls /api/speaker every 3 s)
+WINDOW_FRESH = 90        # seconds; Chrome slows timers in minimized windows to about once a minute
+
+
+def window_open():
+    """True if a Crimson page is open somewhere (run.sh uses this to decide: bring it forward, or open a new one)."""
+    now = time.time()
+    for wid in [w for w, t in _seen.items() if now - t > WINDOW_FRESH]:
+        _seen.pop(wid, None)
+    return bool(_seen)
 
 
 # ---------------------------------------------------------------- web server
@@ -1153,7 +1163,12 @@ class Handler(BaseHTTPRequestHandler):
                                  "claudeCodeSignedIn": claude_logged_in() if BRAIN == "claude-code" else None,
                                  "hasKey": HAS_KEY})
         elif path == "/api/speaker":
+            wid = (parse_qs(urlparse(self.path).query).get("id") or [""])[0][:80]
+            if wid:
+                _seen[wid] = time.time()
             self.send_json(200, {"id": _window["id"]})
+        elif path == "/api/window":
+            self.send_json(200, {"open": window_open()})
         elif path == "/api/memory":
             self.send_json(200, {"history": load_chat_history(), "facts": long_memory.facts()})
         elif path == "/api/control":
@@ -1190,6 +1205,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json(status, payload)
         if self.path == "/api/claim":   # the newest Crimson window is the one that listens and talks
             _window["id"] = str(req.get("id", ""))[:80]
+            _seen[_window["id"]] = time.time()
+            return self.send_json(200, {"ok": True})
+        if self.path == "/api/bye":     # a Crimson window is closing
+            _seen.pop(str(req.get("id", ""))[:80], None)
             return self.send_json(200, {"ok": True})
         if self.path == "/api/memory":
             save_chat_history(req.get("history") or [])

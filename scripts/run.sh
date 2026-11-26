@@ -18,6 +18,7 @@ fi
 
 if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
   echo "Starting Crimson..."
+  JUST_STARTED=1
   nohup "$HERE/.venv/bin/python" "$HERE/command/server.py" >> logs/server.log 2>&1 &
   for _ in $(seq 1 60); do nc -z 127.0.0.1 "$PORT" 2>/dev/null && break; sleep 0.25; done
 fi
@@ -27,16 +28,19 @@ fi
 
 # Its own Chrome window (same profile as the old Crimson, so the mic permission carries over).
 # The autoplay flag lets Crimson speak without a click first.
-# If Crimson's window is already open, bring it to the front instead of opening a second one.
+# If a Crimson page is really open (it checks in with the server every 3 s), bring it to the front instead of
+# opening a second one. Chrome can keep running after its window is closed, so a running Chrome isn't enough.
+[ -n "$CRIMSON_NO_WINDOW" ] && { echo "Crimson is running at $URL"; exit 0; }
 WIN_PID="$(pgrep -f -- "--user-data-dir=$HERE/browser-profile" | head -1)"
-if [ -n "$WIN_PID" ] && [ -z "$CRIMSON_NO_WINDOW" ] && \
+[ -n "$JUST_STARTED" ] && [ -n "$WIN_PID" ] && sleep 4     # give an already-open page time to check in again
+if [ -n "$WIN_PID" ] && curl -s --max-time 2 "$URL/api/window" | grep -q '"open": true' && \
    osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $WIN_PID) to true" >/dev/null 2>&1; then
   echo "Crimson is already open: brought its window to the front."
   exit 0
 fi
 
 if [ -d "/Applications/Google Chrome.app" ] || [ -d "$HOME/Applications/Google Chrome.app" ]; then
-  [ -n "$CRIMSON_NO_WINDOW" ] || open -na "Google Chrome" --args --app="$URL" --user-data-dir="$HERE/browser-profile" \
+  open -na "Google Chrome" --args --app="$URL" --user-data-dir="$HERE/browser-profile" \
     --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --window-size=1400,900
 else
   open "$URL"

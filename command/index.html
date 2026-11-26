@@ -858,7 +858,8 @@ try{ const ch=new BroadcastChannel('crimson-window'), me=WINDOW_ID;
 }catch(e){}
 // Same rule across different browsers (e.g. Chrome and a preview window): the server remembers the newest window.
 fetch('/api/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:WINDOW_ID})}).catch(()=>{});
-setInterval(()=>{ fetch('/api/speaker').then(r=>r.json()).then(m=>{ if(m.id&&m.id!==WINDOW_ID) stepAside() }).catch(()=>{}) },3000);
+addEventListener('pagehide',()=>{ try{ navigator.sendBeacon('/api/bye',JSON.stringify({id:WINDOW_ID})) }catch(e){} });
+setInterval(()=>{ fetch('/api/speaker?id='+encodeURIComponent(WINDOW_ID)).then(r=>r.json()).then(m=>{ if(m.id&&m.id!==WINDOW_ID) stepAside() }).catch(()=>{}) },3000);
 
 /* ---------------- go ---------------- */
 renderAll(); connectDb(); setMode('dormant'); requestAnimationFrame(loop); boot();
