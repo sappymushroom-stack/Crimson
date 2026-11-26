@@ -37,7 +37,7 @@ The user wants Crimson to look, sound and behave exactly like the original build
 - `_old/` holds the previous single-file build (server.py and index.html on port 7777), kept for reference.
 
 ## Mac app
-- `~/Applications/Crimson.app` (with a ~/Desktop/Crimson symlink) is an osacompile AppleScript applet that runs `scripts/run.sh`. Rebuild it with `scripts/make_app.sh`; the previous copy goes to `_old/Crimson-previous.app`.
+- `/Applications/Crimson.app` is an osacompile AppleScript applet that runs `scripts/run.sh`; it has a ~/Desktop/Crimson symlink and is pinned to the Dock. Rebuild it with `scripts/make_app.sh`, which also redoes the symlink, the Dock pin and the Spotlight registration. The previous copy goes to `_old/Crimson-previous.app`.
 - `run.sh` also arms the old kill switches (CrimsonHands and AutoReplyKill), as the old start-crimson.sh did.
 - `~/Library/LaunchAgents/com.crimson.start.plist` starts Crimson at login (the user asked for this). It runs `scripts/run.sh`, logs to logs/login.log, and has AbandonProcessGroup set so the server survives after the job exits. A copy is in `scripts/`; the old version is in `_old/`.
 

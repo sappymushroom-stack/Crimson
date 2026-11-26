@@ -6,8 +6,8 @@ A voice-first, Jarvis-style assistant that runs on this Mac.
 
 ## Run it
 
-**Easiest:** double-click **Crimson** on your Desktop, or open it from Spotlight (Cmd+Space, type "Crimson") or from
-Applications in your home folder. You can drag it into the Dock. It starts Crimson and opens the dashboard.
+**Easiest:** click **Crimson** in the Dock. It's also in Launchpad, in the Applications folder, on your Desktop, and in
+Spotlight (Cmd+Space, type "Crimson"). It starts Crimson and opens its window.
 
 Or open a new Terminal window and type:
 
@@ -82,8 +82,9 @@ or edit what Crimson knows, or delete them to wipe its memory. Neither is ever c
 
 ## The Crimson app
 
-`~/Applications/Crimson.app` is a small launcher for `scripts/run.sh`. If it ever breaks or goes missing, rebuild it with
-`~/Crimson/scripts/make_app.sh` (the icon is drawn by `scripts/make_icon.py`). Its log is `logs/app.log`.
+`/Applications/Crimson.app` is a small launcher for `scripts/run.sh`. If it ever breaks or goes missing, rebuild it with
+`~/Crimson/scripts/make_app.sh`. That also re-adds the Dock icon and the Desktop shortcut. The icon is drawn by
+`scripts/make_icon.py`, and the app's log is `logs/app.log`.
 
 ## Starting at login
 
