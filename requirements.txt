@@ -1,0 +1,2 @@
+# Brain (only needed for CRIMSON_BRAIN=api)
+anthropic>=1.0
