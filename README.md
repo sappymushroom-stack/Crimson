@@ -85,6 +85,15 @@ or edit what Crimson knows, or delete them to wipe its memory. Neither is ever c
 `~/Applications/Crimson.app` is a small launcher for `scripts/run.sh`. If it ever breaks or goes missing, rebuild it with
 `~/Crimson/scripts/make_app.sh` (the icon is drawn by `scripts/make_icon.py`). Its log is `logs/app.log`.
 
+## Starting at login
+
+Crimson starts by itself when you log in to the Mac, through `~/Library/LaunchAgents/com.crimson.start.plist`
+(a copy is kept in `scripts/`). It runs `scripts/run.sh`; its log is `logs/login.log`.
+
+- Turn it off: `launchctl bootout gui/$(id -u)/com.crimson.start`, then move the plist out of `~/Library/LaunchAgents`.
+- Turn it back on: copy `scripts/com.crimson.start.plist` into `~/Library/LaunchAgents`, then
+  `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.crimson.start.plist`.
+
 ## Backup
 
 The code is backed up to a private GitHub repo: https://github.com/sappymushroom-stack/Crimson.

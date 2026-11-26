@@ -39,7 +39,7 @@ The user wants Crimson to look, sound and behave exactly like the original build
 ## Mac app
 - `~/Applications/Crimson.app` (with a ~/Desktop/Crimson symlink) is an osacompile AppleScript applet that runs `scripts/run.sh`. Rebuild it with `scripts/make_app.sh`; the previous copy goes to `_old/Crimson-previous.app`.
 - `run.sh` also arms the old kill switches (CrimsonHands and AutoReplyKill), as the old start-crimson.sh did.
-- `~/Library/LaunchAgents/com.crimson.start.plist` (from the old build) still points at the removed `~/Crimson/start-crimson.sh`. Ask the user before repointing or removing it.
+- `~/Library/LaunchAgents/com.crimson.start.plist` starts Crimson at login (the user asked for this). It runs `scripts/run.sh`, logs to logs/login.log, and has AbandonProcessGroup set so the server survives after the job exits. A copy is in `scripts/`; the old version is in `_old/`.
 
 ## Backup
 - Private GitHub repo: https://github.com/sappymushroom-stack/Crimson (remote `origin`, branch `main`). Commit after each working milestone, then `git push`.
@@ -58,5 +58,4 @@ The user wants Crimson to look, sound and behave exactly like the original build
 
 ## Next ideas
 - A dedicated wake-word engine (Porcupine) if transcript-based waking uses too much CPU.
-- A LaunchAgent to start at login (ask the user first).
 - More skills: calendar, music control, timers and reminders.
