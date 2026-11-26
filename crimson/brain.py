@@ -17,6 +17,12 @@ import time
 from . import config
 
 PERSONALITY = (config.ROOT / "crimson" / "personality.md").read_text(encoding="utf-8").strip()
+
+
+def system_prompt():
+    """The personality plus the current voice style's manner (Butler or Hype, see voices.py)."""
+    from .voices import manner
+    return f"{PERSONALITY}\n\nYour speaking style right now: {manner()}"
 WORK_DIR = config.DATA_DIR / "brain"   # empty folder Claude Code runs in, so it never sees your files
 
 
@@ -70,7 +76,7 @@ class ClaudeCodeBackend:
         env.pop("ANTHROPIC_API_KEY", None)  # always the subscription sign-in, never paid API credits
         cmd = [self.exe, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
                "--verbose", "--include-partial-messages",
-               "--system-prompt", PERSONALITY,
+               "--system-prompt", system_prompt(),
                "--model", config.CHAT_MODEL, "--effort", config.get("CRIMSON_CHAT_EFFORT", "low"),
                # chat only: no tools, MCP connectors, skills, or saved sessions
                "--tools", "", "--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence"]
@@ -82,6 +88,12 @@ class ClaudeCodeBackend:
         self.lines = queue.Queue()
         self.fresh = True
         threading.Thread(target=self._pump, args=(self.proc, self.lines), daemon=True).start()
+
+    def reset(self):
+        """Restart with the current style. The next reply gets a recap, so history isn't lost."""
+        with self.lock:
+            self.proc.kill()
+            self.proc.wait()
 
     @staticmethod
     def _pump(proc, lines):
@@ -158,12 +170,15 @@ class ApiBackend:
         self.anthropic = anthropic
         self.client = anthropic.Anthropic(api_key=config.get("ANTHROPIC_API_KEY"), timeout=60.0, max_retries=2)
 
+    def reset(self):
+        pass  # the system prompt is rebuilt on every request
+
     def stream(self, text, history):
         a = self.anthropic
         messages = [{"role": r, "content": t} for r, t in history] + [{"role": "user", "content": text}]
         try:
             with self.client.beta.messages.stream(
-                model=config.API_MODEL, max_tokens=4000, system=PERSONALITY, messages=messages,
+                model=config.API_MODEL, max_tokens=4000, system=system_prompt(), messages=messages,
                 output_config={"effort": config.get("CRIMSON_API_EFFORT", "low")},
                 betas=["server-side-fallback-2026-07-01"], fallbacks="default",
             ) as s:

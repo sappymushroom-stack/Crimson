@@ -36,6 +36,11 @@ def chat(quiet=False):
             continue
         if text.lower() in ("exit", "quit", "bye"):
             break
+        if text.lower() in ("/voice", "/voices"):
+            from . import voices
+            if voices.pick():
+                brain.backend.reset()   # a new style changes how Crimson talks
+            continue
         print(f"{RED}crimson ›{RESET} ", end="", flush=True)
         try:
             for chunk in brain.stream(text):
@@ -62,6 +67,9 @@ def main():
     cmd = args[0] if args else "chat"
     if cmd == "chat":
         chat(quiet="--quiet" in args)
+    elif cmd == "voices":
+        from . import voices
+        voices.pick()
     elif cmd == "say":
         from .tts import Voice
         for err in Voice().say(" ".join(args[1:]) or "Crimson online. All systems nominal."):

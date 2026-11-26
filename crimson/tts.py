@@ -66,7 +66,9 @@ class SayEngine:
         self.proc = None
 
     def speak(self, text):
-        cmd = ["say", "-v", config.get("SAY_VOICE", "Daniel"), "-r", config.get("SAY_RATE", "190"), text]
+        from .voices import current_voice   # read every time, so a new pick applies straight away
+        voice, rate = current_voice()
+        cmd = ["say", "-v", voice, "-r", rate, text]
         self.proc = subprocess.Popen(cmd)
         self.proc.wait()
 

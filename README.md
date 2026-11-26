@@ -13,8 +13,11 @@ cd ~/Crimson
 .venv/bin/python -m crimson say "Testing"   # voice check
 ```
 
-Press Ctrl+C while it's talking to stop the speech. Change the voice with `SAY_VOICE` and `SAY_RATE` in `.env`;
-`say -v '?'` lists every voice on this Mac.
+Press Ctrl+C while it's talking to stop the speech.
+
+**Pick a voice:** run `.venv/bin/python -m crimson voices`, or type `/voice` in the chat. Choose a style
+(Butler: calm British; Hype: high-energy American), then hear any voice by number and type `keep` to use it.
+More voices: System Settings → Accessibility → Spoken Content → System Voice → Manage Voices.
 
 ## Setup (first time)
 
