@@ -27,6 +27,14 @@ fi
 
 # Its own Chrome window (same profile as the old Crimson, so the mic permission carries over).
 # The autoplay flag lets Crimson speak without a click first.
+# If Crimson's window is already open, bring it to the front instead of opening a second one.
+WIN_PID="$(pgrep -f -- "--user-data-dir=$HERE/browser-profile" | head -1)"
+if [ -n "$WIN_PID" ] && [ -z "$CRIMSON_NO_WINDOW" ] && \
+   osascript -e "tell application \"System Events\" to set frontmost of (first process whose unix id is $WIN_PID) to true" >/dev/null 2>&1; then
+  echo "Crimson is already open: brought its window to the front."
+  exit 0
+fi
+
 if [ -d "/Applications/Google Chrome.app" ] || [ -d "$HOME/Applications/Google Chrome.app" ]; then
   [ -n "$CRIMSON_NO_WINDOW" ] || open -na "Google Chrome" --args --app="$URL" --user-data-dir="$HERE/browser-profile" \
     --autoplay-policy=no-user-gesture-required --no-first-run --no-default-browser-check --window-size=1400,900

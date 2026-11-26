@@ -5,7 +5,7 @@ A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). Th
 ## Layout
 - `crimson` (an alias in ~/.zshrc pointing at `scripts/crimson`) is the entry point. With no argument it runs `scripts/run.sh`, which starts the dashboard server in the background (logs/server.log) and opens a Chrome `--app` window using `browser-profile/`. `crimson stop|restart|talk|chat|voices|say` are the other commands.
 - `crimson/` is the Python package. Run it with `.venv/bin/python -m crimson <cmd>`.
-  - `server.py` is the dashboard backend: FastAPI and one WebSocket (`/ws`) on 127.0.0.1:PORT (7777). The page sends text or 16 kHz int16 PCM; the server transcribes and streams `delta` events back. Origins other than localhost are refused.
+  - `server.py` is the dashboard backend: FastAPI and one WebSocket (`/ws`) on 127.0.0.1:PORT (7777). The page sends text or 16 kHz int16 PCM; the server transcribes and streams `delta` events back. Origins other than localhost are refused. Only one window is the "speaker" (it speaks and listens hands-free): the newest, or the one used last. Others show the transcript only, so two open windows never mean two voices.
   - `config.py` reads `.env`. Real environment variables take priority.
   - `brain.py`: Claude Code runs in `~/Library/Application Support/Crimson/brain`. That folder must stay outside ~/Crimson, or Claude Code reads this CLAUDE.md as context.
   - `brain.py` holds the swappable backends `claude-code` (the default: the Claude subscription through a warm `claude -p` stream-json process) and `api` (the Anthropic SDK, `claude-opus-5-5`). It keeps the conversation history.

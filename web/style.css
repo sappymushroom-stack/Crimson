@@ -112,3 +112,5 @@ footer { display: flex; align-items: center; gap: 14px; padding: 14px 22px 18px;
 }
 body[data-status="waiting"] .r2 { animation-duration: 9s; opacity: .55; }
 body[data-status="waiting"] .state { color: var(--dim); text-shadow: none; }
+body[data-status="elsewhere"] .reactor { opacity: .35; filter: grayscale(.6); }
+body[data-status="elsewhere"] .state { font-size: 10px; letter-spacing: .15em; }

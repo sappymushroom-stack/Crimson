@@ -103,6 +103,7 @@ with `claude auth status`; if it isn't, run `claude auth login`.
 - **"Claude Code isn't signed in"**: run `claude auth login`.
 - **The dashboard says OFFLINE**: the server stopped. Run `crimson restart` and check `logs/server.log`.
 - **Crimson doesn't hear you**: check the microphone permissions above.
+- **Two voices at once**: fixed. Only the Crimson window you used last talks; others say "Silent · active in another window". Close the extras if you like.
 - **No voice in the dashboard**: open ⚙ Voice and make sure it isn't set to "Voice replies: off". Then click Test Voice.
 - **`crimson: command not found`**: open a new Terminal window, or run `source ~/.zshrc`.
 - **The wake word misses you**: Whisper sometimes mishears "Crimson". Speak the name clearly, or turn the wake word off.

@@ -11,8 +11,9 @@ Messages from the page:
   {"type": "stop"}                       stop the current reply
   {"type": "audio", "source": "handsfree"}  sent just before hands-free audio (wake word applies to it)
   {"type": "wake", "on": true}           wake word on/off
+  {"type": "claim"}                      make this window the one that talks (any message does this)
 Messages to the page:
-  hello, status, user, reply_start, delta, reply_end, error, ears, settings, say
+  hello, status, user, reply_start, delta, reply_end, error, ears, settings, say, you, speaker
 
 Only listens on this computer (127.0.0.1).
 """
@@ -32,7 +33,9 @@ from .wake import Wake
 
 app = FastAPI()
 S = {"brain": None, "brain_error": None, "stt": None, "ears": "loading", "loop": None, "cancel": False}
-CLIENTS = set()
+CLIENTS = []     # open dashboard windows, oldest first
+# Only one window speaks and listens hands-free: the one you used last (or opened last).
+# Others still show the transcript. Without this, two open windows = two voices at once.
 TURN = threading.Lock()
 WAKE = Wake()
 ALLOWED_ORIGINS = {f"http://localhost:{config.PORT}", f"http://127.0.0.1:{config.PORT}"}
@@ -45,13 +48,19 @@ async def _send_all(msg):
         try:
             await ws.send_text(data)
         except Exception:
-            CLIENTS.discard(ws)
+            if ws in CLIENTS:
+                CLIENTS.remove(ws)
 
 
 def emit(**msg):
     """Send to every open dashboard. Safe to call from any thread."""
     if S["loop"]:
         asyncio.run_coroutine_threadsafe(_send_all(msg), S["loop"])
+
+
+async def set_speaker(ws):
+    S["speaker"] = id(ws) if ws else None
+    await _send_all({"type": "speaker", "id": S["speaker"]})
 
 
 def settings_msg():
@@ -143,7 +152,7 @@ async def ws_endpoint(ws: WebSocket):
         await ws.close(code=1008)
         return
     await ws.accept()
-    CLIENTS.add(ws)
+    CLIENTS.append(ws)
     next_audio_handsfree = False
     brain = S["brain"]
     await ws.send_text(json.dumps({
@@ -154,11 +163,15 @@ async def ws_endpoint(ws: WebSocket):
         "history": brain.history if brain else [],
     }))
     await ws.send_text(json.dumps(settings_msg()))
+    await ws.send_text(json.dumps({"type": "you", "id": id(ws)}))
+    await set_speaker(ws)            # the newest window takes over the voice
     try:
         while True:
             msg = await ws.receive()
             if msg.get("type") == "websocket.disconnect":
                 break
+            if S.get("speaker") != id(ws):
+                await set_speaker(ws)        # using a window makes it the one that talks
             if msg.get("bytes"):
                 start(transcribe_then_reply, msg["bytes"], next_audio_handsfree)
                 next_audio_handsfree = False
@@ -182,7 +195,10 @@ async def ws_endpoint(ws: WebSocket):
     except WebSocketDisconnect:
         pass
     finally:
-        CLIENTS.discard(ws)
+        if ws in CLIENTS:
+            CLIENTS.remove(ws)
+        if S.get("speaker") == id(ws):   # the talking window closed: hand the voice to the newest one left
+            await set_speaker(CLIENTS[-1] if CLIENTS else None)
 
 
 app.mount("/static", StaticFiles(directory=config.WEB_DIR), name="static")

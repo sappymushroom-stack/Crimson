@@ -14,8 +14,10 @@ let speaking = 0;            // sentences queued or playing
 let style = "butler";
 let greet = "Ready when you are.";
 let currentReply = null;
+let myId = null, speakerId = null;   // only the "speaker" window talks and listens hands-free
+const isSpeaker = () => myId !== null && myId === speakerId;
 
-const LABELS = { idle: "STANDING BY", listening: "LISTENING", waiting: "SAY \u201CCRIMSON\u201D", recording: "RECORDING",
+const LABELS = { elsewhere: "SILENT \u00B7 ACTIVE IN ANOTHER WINDOW", idle: "STANDING BY", listening: "LISTENING", waiting: "SAY \u201CCRIMSON\u201D", recording: "RECORDING",
                  transcribing: "TRANSCRIBING", thinking: "THINKING", speaking: "SPEAKING" };
 
 function view() {
@@ -25,7 +27,7 @@ function view() {
   return $("handsFree").checked ? ($("wakeWord").checked ? "waiting" : "listening") : "idle";
 }
 function render() {
-  const s = view();
+  const s = myId !== null && !isSpeaker() && !recording ? "elsewhere" : view();
   document.body.dataset.status = s;
   $("stateLabel").textContent = LABELS[s];
   $("statusChip").textContent = LABELS[s];
@@ -88,6 +90,12 @@ function handle(m) {
     case "reply_end": speech.flush(); currentReply = null; break;
     case "error": addMsg("SYSTEM", m.message, "err"); if (m.spoken) speech.say(m.spoken); break;
     case "say": speech.say(m.text); break;
+    case "you": myId = m.id; render(); break;
+    case "speaker":
+      speakerId = m.id;
+      if (!isSpeaker()) { speech.stop(); vadReset(); }
+      render();
+      break;
     case "heard_nothing": live("Didn't catch that."); setTimeout(() => live(""), 2000); break;
   }
 }
@@ -145,7 +153,7 @@ const speech = {
   say(text) { this.feed(text + " "); this.flush(); },
   speak(text) {
     const name = $("voiceSel").value;
-    if (!synth || !text || name === "off") return;
+    if (!synth || !text || name === "off" || !isSpeaker()) return;
     const v = synth.getVoices().find(v => v.name === name);
     const u = new SpeechSynthesisUtterance(text);
     if (v) { u.voice = v; u.lang = v.lang; }
@@ -204,7 +212,7 @@ const vad = { noise: null, calib: [], pre: [], began: false, quiet: 0, chunks: [
 function vadReset() { vad.began = false; vad.quiet = 0; vad.chunks = []; vad.pre = []; }
 function onFrame(f) {
   if (recording) { frames.push(f); return; }
-  if (!$("handsFree").checked || speaking > 0 || serverStatus !== "idle" || performance.now() < quietUntil) {
+  if (!$("handsFree").checked || !isSpeaker() || speaking > 0 || serverStatus !== "idle" || performance.now() < quietUntil) {
     vadReset(); return;
   }
   let sum = 0; for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
@@ -237,6 +245,7 @@ function onFrame(f) {
 // Push-to-talk: hold the button or the Space bar.
 async function startTalk() {
   if (recording) return;
+  claim();
   speech.stop(); send({ type: "stop" });   // talking over Crimson interrupts it
   if (!(await initMic())) return;
   if (ctx.state === "suspended") await ctx.resume();
@@ -272,6 +281,7 @@ $("textForm").addEventListener("submit", e => {
 $("stopBtn").addEventListener("click", () => { speech.stop(); send({ type: "stop" }); });
 $("handsFree").addEventListener("change", async e => {
   store.set("crimson.handsFree", e.target.checked ? "1" : "0");
+  if (e.target.checked) claim();
   if (e.target.checked && !(await initMic())) e.target.checked = false;
   if (ctx && ctx.state === "suspended") await ctx.resume();
   vadReset(); render();
@@ -283,7 +293,8 @@ $("closePanel").addEventListener("click", () => { $("panel").hidden = true; });
 $("styleSel").addEventListener("change", e => { speech.stop(); send({ type: "style", style: e.target.value }); });
 $("voiceSel").addEventListener("change", e => { store.set("crimson.voice." + style, e.target.value); speech.stop(); speech.say(greet); });
 $("rate").addEventListener("input", e => { store.set("crimson.rate." + style, e.target.value); $("rateVal").textContent = parseFloat(e.target.value).toFixed(2) + "×"; });
-$("testVoice").addEventListener("click", () => { speech.stop(); speech.say(greet); });
+const claim = () => { if (!isSpeaker()) { send({ type: "claim" }); speakerId = myId; render(); } };
+$("testVoice").addEventListener("click", () => { claim(); speech.stop(); speech.say(greet); });
 
 // reactor tick marks
 (function ticks() {
