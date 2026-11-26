@@ -18,7 +18,7 @@ fi
 
 if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then
   echo "Starting Crimson..."
-  nohup "$HERE/.venv/bin/python" -m crimson serve >> logs/server.log 2>&1 &
+  nohup "$HERE/.venv/bin/python" "$HERE/command/server.py" >> logs/server.log 2>&1 &
   for _ in $(seq 1 60); do nc -z 127.0.0.1 "$PORT" 2>/dev/null && break; sleep 0.25; done
 fi
 if ! nc -z 127.0.0.1 "$PORT" 2>/dev/null; then

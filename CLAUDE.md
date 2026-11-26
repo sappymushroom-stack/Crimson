@@ -2,10 +2,19 @@
 
 A personal, voice-first, Jarvis-style assistant on a MacBook (Apple Silicon). The owner edits and runs this code themselves, so keep it simple, readable, and modular.
 
-## Layout
-- `crimson` (an alias in ~/.zshrc pointing at `scripts/crimson`) is the entry point. With no argument it runs `scripts/run.sh`, which starts the dashboard server in the background (logs/server.log) and opens a Chrome `--app` window using `browser-profile/`. `crimson stop|restart|talk|chat|voices|say` are the other commands.
+## Main app: Crimson Command (restored old build)
+The user wants Crimson to look, sound and behave exactly like the original build, so the main app is the restored old build in `command/`:
+- `command/index.html` is the whole UI: boot screen, agent roster, core, rundown, builds, voice style/voice menus, and the ▶ Change voice button. It holds the personality prompt (partner to Brodie; may say "sir" now and then: this is the user's choice), always-on Chrome speech recognition with the "Crimson" wake word, and the JSON action protocol.
+- `command/server.py` (stdlib http.server, port 7777) serves the page and calls Claude (`/api/ask`, warm Claude Code session) and runs actions (`/api/action`): open_url, play_video/close_video (YouTube), open_app, send_message/confirm_send/cancel_send (Messages drafts), control/stop_control (screen control through hands/CrimsonHands.app), autoreply_on/off (projects/lebron-auto-reply), and build.
+- Added on top of the old build: remember/forget (crimson/memory.py), weather and notes lookups (run server-side in `ask_with_lookups`, then Claude is asked again with the results), take_note, conversation history that persists (`/api/memory` → data/command_history.json), and the one-window rule (`/api/claim` + `/api/speaker`, plus the old BroadcastChannel).
+- `scripts/run.sh` starts `command/server.py` with the venv Python. Crimson.app runs run.sh.
+- Agents data comes from data/agents.json (written by an external hourly sync).
+- The auto-reply bot respects its kill switch file `projects/lebron-auto-reply/killed`; the server's `ar_resume` won't restart the bot while that file exists.
+
+## Layout (the crimson/ package: memory, skills, and the terminal modes)
+- `crimson` (an alias in ~/.zshrc pointing at `scripts/crimson`) is the entry point. With no argument it runs `scripts/run.sh`, which starts `command/server.py` in the background (logs/server.log) and opens a Chrome `--app` window using `browser-profile/`. `crimson stop|restart|talk|chat|voices|say` are the other commands.
 - `crimson/` is the Python package. Run it with `.venv/bin/python -m crimson <cmd>`.
-  - `server.py` is the dashboard backend: FastAPI and one WebSocket (`/ws`) on 127.0.0.1:PORT (7777). The page sends text or 16 kHz int16 PCM; the server transcribes and streams `delta` events back. Origins other than localhost are refused. Only one window is the "speaker" (it speaks and listens hands-free): the newest, or the one used last. Others show the transcript only, so two open windows never mean two voices.
+  - `server.py` + `web/` are the simpler Stage 4 dashboard, which has been REPLACED by `command/` as the main app (it's still runnable with `python -m crimson serve` if command/ isn't running). It's FastAPI backend: FastAPI and one WebSocket (`/ws`) on 127.0.0.1:PORT (7777). The page sends text or 16 kHz int16 PCM; the server transcribes and streams `delta` events back. Origins other than localhost are refused. Only one window is the "speaker" (it speaks and listens hands-free): the newest, or the one used last. Others show the transcript only, so two open windows never mean two voices.
   - `config.py` reads `.env`. Real environment variables take priority.
   - `brain.py`: Claude Code runs in `~/Library/Application Support/Crimson/brain`. That folder must stay outside ~/Crimson, or Claude Code reads this CLAUDE.md as context.
   - `brain.py` holds the swappable backends `claude-code` (the default: the Claude subscription through a warm `claude -p` stream-json process) and `api` (the Anthropic SDK, `claude-opus-5-5`). It keeps the conversation history.

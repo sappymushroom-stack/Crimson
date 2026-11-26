@@ -2,7 +2,7 @@
 
 A voice-first, Jarvis-style assistant that runs on this Mac.
 
-**Status:** All 5 stages are working: a web dashboard (plus terminal modes) where you talk or type to Crimson, it answers out loud, it remembers things between sessions, and it can use skills.
+**Status:** The original Crimson Command is restored as the main app, plus a change-voice button, memory between sessions, and weather and notes. Terminal modes (`crimson talk` and `crimson chat`) are extras.
 
 ## Run it
 
@@ -27,7 +27,31 @@ That starts Crimson and opens its dashboard in its own Chrome window (http://loc
 | `crimson voices` | Pick a voice style and voice for the terminal modes |
 | `crimson say "text"` | Speak one line (voice test) |
 
-## The dashboard
+## Crimson Command (the main app)
+
+This is the original Crimson, restored exactly: the agent roster, the glowing core, briefings, builds, the same personality,
+and everything it could do:
+
+- **Hands-free:** the mic stays on while Crimson is open. Say **"Crimson"** and then your request, e.g. "Crimson, what is
+  FORGE doing?" After Crimson asks you something, just answer. "Crimson, go to sleep" stands it down.
+- **Voices:** click **▶ Change voice** under the core to hear the next voice. There are over 25 to cycle through. Or pick
+  one from the menu. The **Style** menu switches between Hype and Butler.
+- **Messages:** "Text Mom I'm on my way." Crimson opens Messages with the text typed in, reads it back, and only sends it
+  when you say yes. WhatsApp, Slack and Discord work through screen control, the same way.
+- **Auto-reply:** "Turn on auto-reply for LeBron" or "Stop auto-reply." **Control+Shift+Delete** stops it for everyone.
+- **Screen control:** "Crimson, open Spotify and play my liked songs." **Control+Option+Esc** stops it instantly.
+- **YouTube, apps and websites:** "Play the latest MrBeast video", "Close the video", "Open Notes".
+- **Builds:** "Build me a tool that…" opens Claude Code in `projects/`.
+- **New:** "Remember that…" (remembered between sessions), "What's the weather tomorrow?", "Take a note…",
+  "What's on my groceries note?". Crimson also remembers the recent conversation after a restart.
+
+Only one Crimson window listens and talks at a time: the newest one. Older windows step aside and can be closed.
+
+## The simpler dashboard (replaced)
+
+`python -m crimson serve` still runs the simpler Stage 4 dashboard described below, but Crimson Command is now the main app.
+
+### Simple dashboard controls
 
 - **Hold to talk:** hold the round button, or hold the **Space bar**, while you speak, then let go.
 - **Hands-free:** tick it, and Crimson listens all the time. It replies when you pause, and ignores the mic while it's talking.

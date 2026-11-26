@@ -1,0 +1,868 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>html,body{margin:0}[hidden]{display:none!important}body{font:14px system-ui,sans-serif}</style></head><body>
+<title>Crimson Command</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<style>
+/* Layout: full-screen HUD. Left rail = agent roster, center = reactor core + assistant console, right = agent detail + builds. Single dark look by design. */
+:root{
+  --bg:#08040a; --panel:#120a0e; --panel-2:#1a0d13; --line:#3a1620; --line-hot:#7a1f2e;
+  --red:#ff2a3d; --red-soft:#ff6b78; --ember:#ff8a3d; --dim:#8a6a72; --fg:#f3e6e8;
+  --ok:#3ddc97; --warn:#ffc04d; --bad:#ff2a3d;
+  --display:"Chakra Petch",ui-sans-serif,system-ui,sans-serif;
+  --body:"Inter",ui-sans-serif,system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+  color-scheme:dark;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);overflow-x:hidden;
+  background-image:radial-gradient(ellipse at 50% 35%,rgba(255,42,61,.09),transparent 60%),
+  linear-gradient(rgba(255,42,61,.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,42,61,.035) 1px,transparent 1px);
+  background-size:auto,32px 32px,32px 32px}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:50;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.14) 0 1px,transparent 1px 3px)}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.label{font-family:var(--display);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--dim)}
+
+/* ---------- boot ---------- */
+#boot{position:fixed;inset:0;z-index:40;background:var(--bg);display:grid;place-items:center;transition:opacity .7s}
+#boot.gone{opacity:0;pointer-events:none}
+.boot-inner{display:flex;flex-direction:column;align-items:center;gap:20px;padding-inline:max(16px,env(safe-area-inset-left,0px))}
+#bootCanvas{width:min(320px,70vw);aspect-ratio:1;max-width:100%}
+.boot-title{font-family:var(--display);font-weight:700;font-size:clamp(22px,4vw,34px);letter-spacing:.35em;color:var(--red);text-shadow:0 0 18px rgba(255,42,61,.6)}
+#bootLog{font-family:var(--mono);font-size:12px;color:var(--red-soft);min-height:7.5em;width:min(420px,88vw);line-height:1.5}
+#bootLog div::before{content:"› ";color:var(--dim)}
+.boot-bar{width:min(420px,88vw);height:3px;background:var(--line)}
+.boot-bar i{display:block;height:100%;width:0;background:var(--red);box-shadow:0 0 10px var(--red);transition:width .2s}
+#skipBoot{background:rgba(255,42,61,.08);border:1px solid var(--red);padding:10px 22px;font-family:var(--display);font-size:13px;letter-spacing:.24em;text-transform:uppercase;color:var(--fg);box-shadow:0 0 14px rgba(255,42,61,.35)}
+#skipBoot.ready{animation:pulse 1.6s infinite}
+#boot{cursor:pointer}
+
+/* ---------- shell ---------- */
+.app{min-height:100%;display:grid;grid-template-rows:auto 1fr;gap:14px;
+  padding-block:14px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px}
+.brand{display:flex;align-items:baseline;gap:12px}
+.brand h1{margin:0;font-family:var(--display);font-weight:700;font-size:22px;letter-spacing:.3em;color:var(--red);text-shadow:0 0 12px rgba(255,42,61,.45)}
+.hstats{display:flex;gap:18px;flex-wrap:wrap}
+.hstat b{display:block;font-family:var(--mono);font-size:16px;font-weight:500}
+#clock{font-family:var(--mono);font-size:15px;color:var(--red-soft)}
+
+.grid{display:grid;grid-template-columns:minmax(240px,1fr) minmax(340px,1.5fr) minmax(260px,1.1fr);gap:14px;align-items:start}
+@media (max-width:1100px){.grid{grid-template-columns:1fr 1fr}.core-col{grid-column:1/-1;order:-1}}
+@media (max-width:700px){.grid{grid-template-columns:1fr}}
+.panel{background:linear-gradient(180deg,var(--panel-2),var(--panel));border:1px solid var(--line);position:relative;min-width:0;
+  clip-path:polygon(0 0,calc(100% - 14px) 0,100% 14px,100% 100%,14px 100%,0 calc(100% - 14px))}
+.panel::before{content:"";position:absolute;left:0;top:0;width:28px;height:2px;background:var(--red);box-shadow:0 0 8px var(--red)}
+.ph{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px 8px}
+.ph h2{margin:0;font-family:var(--display);font-size:13px;letter-spacing:.22em;text-transform:uppercase;font-weight:600}
+.pb{padding:4px 14px 14px}
+.col{display:flex;flex-direction:column;gap:14px;min-width:0}
+
+.btn{background:transparent;border:1px solid var(--line-hot);padding:6px 12px;font-family:var(--display);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--red-soft);transition:background .15s,color .15s}
+.btn:hover{background:rgba(255,42,61,.12);color:var(--fg)}
+.btn.solid{background:var(--red);color:#1a0006;border-color:var(--red);font-weight:700}
+.btn.solid:hover{background:var(--red-soft)}
+
+/* roster */
+.agents{display:flex;flex-direction:column;gap:6px}
+.agent{display:grid;grid-template-columns:auto 1fr auto;gap:10px;align-items:center;padding:9px 10px;border:1px solid transparent;background:rgba(255,42,61,.03);text-align:left;width:100%}
+.agent:hover{border-color:var(--line)}
+.agent.sel{border-color:var(--red);background:rgba(255,42,61,.09)}
+.dot{width:9px;height:9px;border-radius:50%}
+.dot.running{background:var(--ok);box-shadow:0 0 8px var(--ok);animation:pulse 1.6s infinite}
+.dot.idle{background:var(--dim)}
+.dot.blocked{background:var(--warn);box-shadow:0 0 8px var(--warn)}
+.dot.error{background:var(--bad);box-shadow:0 0 8px var(--bad);animation:pulse .8s infinite}
+@keyframes pulse{50%{opacity:.35}}
+.aname{font-weight:600;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.arole{font-size:11px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.aload{font-family:var(--mono);font-size:12px;color:var(--red-soft)}
+.pill{font-family:var(--display);font-size:10px;letter-spacing:.14em;text-transform:uppercase;padding:2px 7px;border:1px solid currentColor}
+.pill.running{color:var(--ok)}.pill.idle{color:var(--dim)}.pill.blocked{color:var(--warn)}.pill.error{color:var(--bad)}
+
+/* core */
+.core-wrap{position:relative;display:grid;place-items:center;padding:6px 0 0}
+#core{width:min(360px,100%);aspect-ratio:1;max-width:100%;cursor:pointer}
+.core-state{position:absolute;bottom:14%;left:0;right:0;text-align:center;font-family:var(--display);letter-spacing:.3em;font-size:12px;color:var(--red-soft);pointer-events:none}
+.voice-row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:4px 14px 10px}
+.hint{text-align:center;font-size:12px;color:var(--dim);padding:0 14px 12px}
+.hint q{color:var(--fg)}
+#heard{font-family:var(--mono);font-size:12px;color:var(--ember);text-align:center;min-height:1.5em;padding:0 14px}
+
+/* console */
+#log{height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px;font-size:13px;line-height:1.5}
+.msg{padding:8px 10px;border-left:2px solid var(--line-hot);background:rgba(255,42,61,.04);white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.you{border-color:var(--dim);background:transparent;color:var(--dim)}
+.msg.sys{border-color:var(--ember);font-family:var(--mono);font-size:12px;color:var(--ember)}
+.msg .who{font-family:var(--display);font-size:10px;letter-spacing:.2em;color:var(--red);display:block;margin-bottom:2px}
+.ask{display:flex;gap:8px;margin-top:10px}
+.ask input{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);padding:8px 10px}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.vsel{background:var(--bg);border:1px solid var(--line-hot);color:var(--red-soft);padding:5px 8px;font-family:var(--display);font-size:11px;letter-spacing:.08em;max-width:100%}
+/* rundown readout */
+.rundown .pb{min-height:120px}
+#rdQ{font-family:var(--mono);font-size:12px;color:var(--dim);margin:0 0 6px;overflow-wrap:anywhere}
+#rdTitle{margin:0 0 10px;font-family:var(--display);font-weight:700;font-size:clamp(18px,2.2vw,24px);letter-spacing:.06em;color:var(--fg);text-wrap:balance}
+#rdPoints{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+#rdPoints li{display:grid;grid-template-columns:14px 1fr;gap:8px;font-size:15px;line-height:1.5;min-width:0}
+#rdPoints li::before{content:"";width:8px;height:8px;margin-top:.55em;background:var(--red);box-shadow:0 0 6px var(--red);transform:rotate(45deg)}
+#rdNext,#rdAsk{margin-top:12px;padding:10px 12px;border:1px solid var(--line-hot);background:rgba(255,42,61,.07);font-size:14px;line-height:1.5}
+#rdAsk{border-color:var(--ember);background:rgba(255,138,61,.08)}
+#rdAsk b{font-family:var(--display);font-size:11px;letter-spacing:.2em;color:var(--ember);display:block;margin-bottom:2px}
+#rdNext b{font-family:var(--display);font-size:11px;letter-spacing:.2em;color:var(--red);display:block;margin-bottom:2px}
+.caret::after{content:"▍";color:var(--red);animation:pulse 1s infinite}
+.trigger{color:var(--fg);border:1px solid var(--line-hot);padding:0 5px;font-family:var(--mono);font-size:11px}
+
+/* detail */
+.kv{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.kv div{border:1px solid var(--line);padding:8px 10px}
+.kv b{display:block;font-family:var(--mono);font-size:20px;font-weight:500;margin-top:2px}
+.kv b.small{font-size:14px}
+.sync{font-family:var(--mono);font-size:11px;color:var(--dim);border:1px solid var(--line);padding:1px 6px}
+.sync.stale{color:var(--warn);border-color:var(--warn)}
+.issue{margin-top:10px;padding:8px 10px;border:1px solid var(--bad);color:var(--red-soft);font-size:13px}
+.empty{font-size:13px;color:var(--dim);line-height:1.5;padding:6px 0}
+.kind{font-family:var(--mono);font-size:10px;color:var(--ember)}
+.summary{font-size:13px;line-height:1.55;color:var(--fg);margin:10px 0 0}
+.task{font-family:var(--mono);font-size:12px;color:var(--red-soft);margin-top:8px;overflow-wrap:anywhere}
+.detail-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+
+/* builds */
+.build{display:flex;flex-direction:column;gap:5px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.build:last-child{border-bottom:0}
+.brow{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.brow span:first-child{font-weight:600;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:5px;background:var(--line)}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--red),var(--ember));box-shadow:0 0 6px rgba(255,42,61,.6)}
+.bmeta{font-size:11px;color:var(--dim)}
+
+/* add dialog */
+#addForm{display:grid;gap:8px;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
+#addForm input,#addForm select{background:var(--bg);border:1px solid var(--line);padding:7px 9px;width:100%;min-width:0}
+
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#toggleAdd{display:none}
+</style>
+
+<div id="boot" aria-live="polite">
+  <div class="boot-inner">
+    <canvas id="bootCanvas" width="640" height="640" aria-hidden="true"></canvas>
+    <div class="boot-title">CRIMSON COMMAND</div>
+    <div class="boot-bar"><i id="bootBar"></i></div>
+    <div id="bootLog"></div>
+    <button id="skipBoot" type="button">Starting Crimson…</button>
+  </div>
+</div>
+
+<div class="app">
+  <header>
+    <div class="brand"><h1>CRIMSON</h1><span class="label">Agent command interface</span> <span class="sync" id="syncTag">Connecting…</span></div>
+    <div class="hstats">
+      <div class="hstat"><span class="label">Working now</span><b id="hsOnline">–</b></div>
+      <div class="hstat"><span class="label">Need you</span><b id="hsAttn">–</b></div>
+      <div class="hstat"><span class="label">Projects</span><b id="hsProj">–</b></div>
+      <div class="hstat"><span class="label">Next scheduled run</span><b id="hsNext">–</b></div>
+    </div>
+    <div id="clock">--:--:--</div>
+  </header>
+
+  <div class="grid">
+    <!-- roster -->
+    <div class="col">
+      <section class="panel">
+        <div class="ph"><h2>Agent roster</h2><button class="btn" id="toggleAdd" type="button">+ Add</button></div>
+        <div class="pb">
+          <div class="agents" id="agents"></div>
+          <form id="addForm" hidden>
+            <input id="fName" placeholder="Agent name (e.g. Scout)" required>
+            <input id="fRole" placeholder="What it does (e.g. Researches competitors)" required>
+            <input id="fProject" placeholder="Project it works on">
+            <select id="fStatus"><option value="running">Running</option><option value="idle">Idle</option><option value="blocked">Blocked</option><option value="error">Error</option></select>
+            <p class="empty" id="formNote" hidden></p>
+            <button class="btn solid" type="submit">Add agent</button>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <!-- core + console -->
+    <div class="col core-col">
+      <section class="panel">
+        <div class="ph"><h2>Core</h2><span class="label" id="voiceStatus">Voice off</span></div>
+        <div class="core-wrap">
+          <canvas id="core" width="720" height="720" title="Click to wake Crimson"></canvas>
+          <div class="core-state" id="coreState">DORMANT</div>
+        </div>
+        <div id="heard" aria-live="polite"></div>
+        <div class="voice-row">
+          <button class="btn" id="wakeBtn" type="button">Wake</button>
+          <select class="vsel" id="styleSel" aria-label="Voice style"><option value="hype">Style: Hype</option><option value="butler">Style: Butler</option></select>
+          <select class="vsel" id="voiceSel" aria-label="Reply voice"><option value="off">Voice replies: off</option></select>
+          <button class="btn" id="voiceNext" type="button" title="Switch to the next voice">&#9654; Change voice</button>
+        </div>
+        <p class="hint">The mic is always on while Crimson is open. Say <span class="trigger">Crimson</span> and then your request, for example <q>Crimson, what is FORGE doing?</q> Or just say <q>Crimson</q>, wait for the chime, and ask. Anything else you say is ignored. <q>Crimson, go to sleep</q> stands it down.</p>
+      </section>
+      <section class="panel rundown">
+        <div class="ph"><h2>Rundown</h2><span class="label" id="rdTime"></span></div>
+        <div class="pb" aria-live="polite">
+          <p id="rdQ">Say "Crimson" and ask anything, or press Walk me through.</p>
+          <h3 id="rdTitle">Standing by</h3>
+          <ul id="rdPoints"></ul>
+          <div id="rdNext" hidden></div>
+          <div id="rdAsk" hidden></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="ph"><h2>Assistant</h2><button class="btn" id="briefBtn" type="button">Walk me through</button></div>
+        <div class="pb">
+          <div id="log" aria-live="polite"></div>
+          <form class="ask" id="askForm"><input id="askInput" placeholder="Type to Crimson (no trigger words needed)…" autocomplete="off"><button class="btn solid" type="submit">Send</button></form>
+          <div class="quick">
+            <button class="btn" type="button" data-q="Which agents need my attention right now and why?">Needs attention</button>
+            <button class="btn" type="button" data-q="What should I focus on next to ship my projects faster?">Next priority</button>
+            <button class="btn" type="button" data-q="Give me a 3-sentence status report of everything.">Status report</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- detail + builds -->
+    <div class="col">
+      <section class="panel">
+        <div class="ph"><h2 id="dName">Agent</h2><span class="pill" id="dPill">—</span></div>
+        <div class="pb">
+          <div class="label" id="dRole"></div>
+          <div class="kv" style="margin-top:10px">
+            <div><span class="label">Type</span><b class="small" id="dKind">–</b></div>
+            <div><span class="label">Last active</span><b class="small" id="dLast">–</b></div>
+            <div><span class="label">Schedule</span><b class="small" id="dSched">–</b></div>
+            <div><span class="label">Next run</span><b class="small" id="dNext">–</b></div>
+          </div>
+          <div class="task" id="dTask"></div>
+          <div class="issue" id="dIssue" hidden></div>
+          <p class="summary" id="dSummary"></p>
+          <div class="detail-actions">
+                        <button class="btn" id="dExplain" type="button">Explain this agent</button>
+            <button class="btn" id="dRemove" type="button" hidden>Remove</button>
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="ph"><h2>Builds in progress</h2><span class="label" id="buildCount"></span></div>
+        <div class="pb" id="builds"></div>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ---------------- data (live from this artifact's database) ---------------- */
+let agents=[], BUILDS=[], meta=null, selected=null, dbRef=null, loaded=false;
+const STATUS_ORDER={error:0,blocked:1,running:2,idle:3};
+const ts=v=>v?new Date(v).getTime():0;
+function ago(v){ if(!v) return '–'; const m=Math.round((Date.now()-ts(v))/60000);
+  if(m<1) return 'just now'; if(m<60) return m+'m ago'; const h=Math.round(m/60); if(h<48) return h+'h ago'; return Math.round(h/24)+'d ago'; }
+function until(v){ if(!v) return '–'; const m=Math.round((ts(v)-Date.now())/60000);
+  if(m<=0) return 'due now'; if(m<60) return 'in '+m+'m'; const h=Math.round(m/60); if(h<48) return 'in '+h+'h'; return 'in '+Math.round(h/24)+'d'; }
+
+async function connectDb(){
+  async function pull(){
+    try{
+      const r=await fetch('/api/data',{cache:'no-store'}); const d=await r.json();
+      agents=(d.agents||[]).slice().sort((a,b)=>(STATUS_ORDER[a.status]??9)-(STATUS_ORDER[b.status]??9)||ts(b.lastActive)-ts(a.lastActive));
+      BUILDS=d.builds||[]; meta=d.meta||null; loaded=true;
+      if(!agents.some(a=>a.id===selected)) selected=agents[0]?.id;
+      $('syncTag').classList.remove('stale'); renderAll();
+    }catch(e){ $('syncTag').textContent='Crimson server offline'; $('syncTag').classList.add('stale') }
+  }
+  await pull(); setInterval(pull,60000);
+}
+function renderSync(){
+  const t=$('syncTag');
+  if(!meta){t.textContent=loaded?'Not synced yet':'Connecting…';return}
+  const stale=Date.now()-ts(meta.updatedAt)>12*3600e3;
+  t.textContent='Synced '+ago(meta.updatedAt); t.classList.toggle('stale',stale);
+  t.title='Data comes from your Claude Code sessions, scheduled tasks and connectors. Ask Claude to "sync my agents" to refresh.';
+}
+
+/* ---------------- render ---------------- */
+const esc = s => String(s??'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function renderRoster(){
+  if(!agents.length){ $('agents').innerHTML=loaded?'<p class="empty">No agents synced yet. Ask Claude in your session to "sync my agents", or add one with + Add.</p>':'<p class="empty">Loading your agents…</p>'; return }
+  $('agents').innerHTML = agents.map(a => `
+    <button class="agent ${a.id===selected?'sel':''}" data-id="${esc(a.id)}" type="button">
+      <span class="dot ${esc(a.status)}"></span>
+      <span style="min-width:0"><div class="aname">${esc(a.name)}</div><div class="arole"><span class="kind">${esc(a.kind||'Agent')}</span> · ${esc(a.role)}</div></span>
+      <span class="aload">${a.status==='running'?'live':esc(ago(a.lastActive))}</span>
+    </button>`).join('');
+}
+function renderHeader(){
+  $('hsOnline').textContent = `${agents.filter(a=>a.status==='running').length}/${agents.length}`;
+  $('hsAttn').textContent = agents.filter(a=>a.status==='error'||a.status==='blocked').length;
+  $('hsProj').textContent = BUILDS.length;
+  const next = agents.map(a=>a.nextRun).filter(Boolean).sort((a,b)=>ts(a)-ts(b))[0];
+  $('hsNext').textContent = until(next);
+  renderSync();
+}
+function summaryFor(a){
+  const p=a.project||'its project';
+  const s = {running:`${a.name} is working on ${p} right now.`,
+    idle:`${a.name} is idle. Last activity was ${ago(a.lastActive)}.`,
+    blocked:`${a.name} is waiting on you before it can continue ${p}.`,
+    error:`${a.name} is broken and needs a fix before ${p} can move forward.`}[a.status]||'';
+  return [s, a.summary].filter(Boolean).join(' ');
+}
+function renderDetail(){
+  const a = agents.find(x=>x.id===selected);
+  if (!a){ $('dName').textContent='No agent selected'; $('dPill').textContent='—'; $('dRole').textContent='';
+    ['dKind','dLast','dSched','dNext'].forEach(i=>$(i).textContent='–'); $('dTask').textContent=''; $('dSummary').textContent=''; $('dIssue').hidden=true; return }
+  $('dName').textContent = a.name;
+  $('dPill').className = 'pill '+a.status; $('dPill').textContent = a.status;
+  $('dRole').textContent = a.role + (a.project ? ' · ' + a.project : '');
+  $('dKind').textContent = a.kind||'Agent';
+  $('dLast').textContent = a.status==='running'?'Active now':ago(a.lastActive);
+  $('dSched').textContent = a.schedule||'On demand';
+  $('dNext').textContent = until(a.nextRun);
+  $('dTask').textContent = '▸ ' + (a.task || 'No current task');
+  $('dIssue').hidden = !a.issue; $('dIssue').textContent = a.issue ? '⚠ '+a.issue : '';
+  $('dSummary').textContent = summaryFor(a);
+  $('dRemove').hidden = !a.manual;
+}
+function renderBuilds(){
+  $('buildCount').textContent = BUILDS.length ? BUILDS.length + ' tracked' : '';
+  if(!BUILDS.length){ $('builds').innerHTML='<p class="empty">Projects appear here once your agents are synced.</p>'; return }
+  const crewOf=b=>agents.filter(a=>a.project===b.name);
+  const lastOf=b=>crewOf(b).reduce((m,a)=>Math.max(m,ts(a.lastActive)),0);
+  const sorted=[...BUILDS].sort((a,b)=>lastOf(b)-lastOf(a));
+  $('builds').innerHTML = sorted.map(b=>{
+    const crew=crewOf(b), worst=crew.map(a=>a.status).sort((x,y)=>STATUS_ORDER[x]-STATUS_ORDER[y])[0]||'idle';
+    const last=lastOf(b);
+    return `<div class="build"><div class="brow"><span>${esc(b.name)}</span><span class="pill ${worst}">${worst}</span></div>
+      <div class="bmeta">${esc(b.stage||'')}</div>
+      ${b.nextStep?`<div class="bmeta" style="color:var(--fg)">Next: ${esc(b.nextStep)}</div>`:''}
+      <div class="bmeta">${esc(crew.map(a=>a.name).join(', ')||'no agents assigned')}${last?' · active '+ago(new Date(last).toISOString()):''}</div></div>`}).join('');
+}
+function renderAll(){renderRoster();renderHeader();renderDetail();renderBuilds()}
+setInterval(renderAll,60000); // refresh "x min ago" labels
+
+$('agents').addEventListener('click',e=>{const b=e.target.closest('.agent');if(!b)return;selected=b.dataset.id;renderAll()});
+$('toggleAdd').onclick=()=>{$('addForm').hidden=!$('addForm').hidden};
+$('addForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  if(!dbRef){ $('formNote').hidden=false; $('formNote').textContent='Saving needs the page open in claude.ai.'; return }
+  const a={name:$('fName').value.trim(),role:$('fRole').value.trim(),project:$('fProject').value.trim(),
+    status:$('fStatus').value,kind:'Added by you',task:'Added manually',lastActive:new Date().toISOString(),manual:true};
+  try{
+    const ref=await dbRef.collection('agents').add(a); selected=ref.id;
+    if(a.project && !BUILDS.some(b=>b.name===a.project)) await dbRef.collection('builds').add({name:a.project,stage:'Just started'});
+    e.target.reset(); e.target.hidden=true; $('formNote').hidden=true; log('sys',`Agent ${a.name} added.`);
+  }catch(err){ $('formNote').hidden=false; $('formNote').textContent='Could not save that agent. You may only have view access to this page.' }
+});
+$('dRemove').onclick=async()=>{const a=agents.find(x=>x.id===selected); if(!a||!a.manual||!dbRef) return;
+  try{await dbRef.doc('agents/'+a.id).delete()}catch(e){log('sys','Could not remove that agent.')}};
+
+/* ---------------- clock ---------------- */
+setInterval(()=>{$('clock').textContent=new Date().toLocaleTimeString([], {hour12:false})},1000);
+
+/* ---------------- reactor core ---------------- */
+let mode='dormant'; // dormant | listening | awake | thinking | speaking
+const MODE_LABEL={dormant:'DORMANT',listening:'LISTENING FOR WAKE WORD',awake:'ONLINE',thinking:'THINKING',speaking:'SPEAKING',replying:'YOUR TURN — JUST ANSWER'};
+function setMode(m){mode=m;$('coreState').textContent=MODE_LABEL[m]}
+// Things that never change shape (tick marks, glow gradient) are built once per canvas and reused every frame.
+const RINGS=[[.46,1,.25,[.15,.6]],[.40,-1.6,.5,[.4,.2]],[.33,2.2,.35,[.08,.08]],[.26,-3,.6,[.6,.15]]];
+function reactorParts(x,W){
+  const c=W/2,small=new Path2D(),big=new Path2D();
+  for(let i=0;i<72;i++){ const a=(i+1)*Math.PI/36,cs=Math.cos(a),sn=Math.sin(a),p=i%6?small:big,len=i%6?8:16,r0=W*.485;
+    // a 2px-wide tick from radius r0 outward, rotated to angle a
+    p.moveTo(cs*r0+sn,sn*r0-cs); p.lineTo(cs*(r0+len)+sn,sn*(r0+len)-cs); p.lineTo(cs*(r0+len)-sn,sn*(r0+len)+cs); p.lineTo(cs*r0-sn,sn*r0+cs); p.closePath() }
+  const g=x.createRadialGradient(c,c,0,c,c,W*.2);
+  g.addColorStop(0,'rgba(255,230,232,.95)');g.addColorStop(.25,'rgba(255,42,61,.85)');g.addColorStop(1,'rgba(255,42,61,0)');
+  return {small,big,glow:g};
+}
+function drawReactor(cv,t,energy){
+  const x=cv._ctx||(cv._ctx=cv.getContext('2d')),W=cv.width,c=W/2,TAU=Math.PI*2,P=cv._parts||(cv._parts=reactorParts(x,W));
+  x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,W,W);
+  RINGS.forEach(([r,sp,al,dash],i)=>{
+    x.setTransform(1,0,0,1,c,c);x.rotate(t*sp*.0004*(.6+energy));
+    x.strokeStyle=`rgba(255,42,61,${al*(.5+energy*.6)})`;x.lineWidth=i===2?10:3;
+    const R=W*r;x.setLineDash([R*dash[0]*TAU/6,R*dash[1]*TAU/6]);
+    x.beginPath();x.arc(0,0,R,0,TAU);x.stroke();
+  });
+  x.setLineDash([]);
+  x.setTransform(1,0,0,1,c,c);x.rotate(-t*.0002);
+  x.fillStyle='rgba(255,42,61,.25)';x.fill(P.small); x.fillStyle='rgba(255,107,120,.8)';x.fill(P.big);
+  x.setTransform(1,0,0,1,0,0);
+  x.globalAlpha=(.75+.25*Math.sin(t*.003*(1+energy*2)))*(.55+energy*.45);
+  x.fillStyle=P.glow;x.beginPath();x.arc(c,c,W*.2,0,TAU);x.fill();x.globalAlpha=1;
+  if(energy>.5){ // voice wave
+    x.strokeStyle='rgba(255,138,61,.8)';x.lineWidth=2;x.beginPath();
+    for(let i=0;i<=60;i++){const a=i/60*TAU,R=W*.215+W*.012*energy*Math.sin(a*8+t*.01)*Math.sin(t*.005+a*3);
+      i?x.lineTo(c+Math.cos(a)*R,c+Math.sin(a)*R):x.moveTo(c+Math.cos(a)*R,c+Math.sin(a)*R)}
+    x.closePath();x.stroke()}
+}
+const ENERGY={dormant:.15,listening:.35,awake:.7,thinking:1,speaking:.95,replying:.85};
+let eCur=.15, lastFrame=0, coreVisible=true;
+new IntersectionObserver(es=>{coreVisible=es[0].isIntersecting}).observe($('core'));
+// 30 frames a second is plenty for a slow spin, and nothing is drawn while the core is off screen.
+function loop(t){
+  requestAnimationFrame(loop);
+  if(!coreVisible || t-lastFrame<32) return;
+  lastFrame=t; eCur+=(ENERGY[mode]-eCur)*.1;
+  drawReactor($('core'),REDUCED?0:t,eCur);
+}
+
+/* ---------------- boot sequence ---------------- */
+const BOOT_LINES=['Initializing crimson core…','Linking agent mesh…','Loading agent telemetry…','Calibrating voice interface…','Syncing build pipelines…','All systems nominal.'];
+let booted=false;
+function finishBoot(){if(booted)return;booted=true;$('boot').classList.add('gone');setTimeout(()=>$('boot').hidden=true,800);
+  log('sys','Crimson Command online.');}
+function boot(){
+  const bc=$('bootCanvas');let start=performance.now();
+  (function spin(t){if(booted)return;drawReactor(bc,t,Math.min(1,(t-start)/2500));requestAnimationFrame(spin)})(start);
+  BOOT_LINES.forEach((l,i)=>setTimeout(()=>{if(booted)return;const d=document.createElement('div');d.textContent=l;$('bootLog').appendChild(d);
+    $('bootBar').style.width=((i+1)/BOOT_LINES.length*100)+'%'},REDUCED?0:i*480));
+  // Wait for one tap: browsers only allow the mic to start from a tap or key press.
+  setTimeout(()=>{ $('skipBoot').classList.add('ready'); enterCrimson() },REDUCED?300:BOOT_LINES.length*480+300);
+}
+function enterCrimson(){
+  if(booted) return;
+  micWanted=true;
+  if(dict){ dict.start().catch(()=>{}) }   // must run straight from the tap
+  finishBoot();
+  wake(false);                               // "Hello Brodie…"
+}
+$('boot').addEventListener('click',enterCrimson);
+document.addEventListener('keydown',e=>{ if(!booted && (e.key==='Enter'||e.code==='Space')){ e.preventDefault(); e.stopImmediatePropagation(); enterCrimson() } },true);
+
+/* ---------------- assistant ---------------- */
+function log(kind,text){
+  const d=document.createElement('div');d.className='msg '+(kind==='you'?'you':kind==='sys'?'sys':'');
+  if(kind==='ai'){const w=document.createElement('span');w.className='who';w.textContent='CRIMSON';d.appendChild(w)}
+  d.appendChild(document.createTextNode(text));$('log').appendChild(d);$('log').scrollTop=1e9;return d;
+}
+function snapshot(){
+  return agents.map(a=>`- ${a.name} [${a.kind||'agent'}] (${a.role}; project: ${a.project||'none'}) status=${a.status}, last active ${ago(a.lastActive)}${a.schedule?', schedule: '+a.schedule:''}${a.nextRun?', next run '+until(a.nextRun):''}. Doing: ${a.task||'-'}${a.issue?'. ISSUE: '+a.issue:''}`).join('\n')
+   +'\nProjects:\n'+BUILDS.map(b=>`- ${b.name}: ${b.stage||''}${b.nextStep?' Next step: '+b.nextStep:''}`).join('\n')
+   +(meta?`\nData synced ${ago(meta.updatedAt)}.`:'');
+}
+let controlWatch=null;
+function watchControl(){
+  clearInterval(controlWatch);
+  controlWatch=setInterval(async()=>{
+    try{ const d=await (await fetch('/api/control')).json();
+      if(d.state!=='running'){ clearInterval(controlWatch); controlWatch=null;
+        log('sys',(d.state==='done'?'✓ ':'■ ')+(d.result||'Screen control ended.')); try{ await say(d.result||'Done.') }catch(e){} } }catch(e){}
+  },2000);
+}
+async function runActions(text){
+  let acts=[]; try{ acts=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1)).actions||[] }catch(e){ return }
+  for(const a of acts.slice(0,3)){
+    try{ const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)});
+      const d=await r.json(); log('sys',(d.ok?'✓ ':'✗ ')+(d.message||'Action failed.')); if(d.ok && d.control) watchControl(); if(d.say && d.message){ try{ await say(d.message) }catch(e){} } }catch(e){ log('sys','✗ Could not reach the Crimson server.') }
+  }
+}
+const getSampler=()=>Promise.resolve(async (prompt,opts={})=>{
+  const effort=opts.modelTier==='default'?'medium':'low';
+  const r=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,effort})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok) throw {code:d.error||'error',message:d.message||'Crimson could not reach Claude.',spoken:d.spoken};
+  return {text:d.text||''};
+});
+const getTts=()=>Promise.resolve(null);
+/* Reply voice styles. "hype" = deep, loud, high-energy American male; "butler" = calm British male. Falls back to Claude voices. */
+const synth=('speechSynthesis' in window)?window.speechSynthesis:null;
+const FEMALE=/female|libby|sonia|maisie|hazel|susan|kate|serena|aria|jenny|zira|michelle|ana\b|emma|ava|sara|nancy|jane|amber|ashley|cora|elizabeth|monica|google us english$/i;
+const STYLES={
+  hype:{label:'Hype',lang:/en-US/i,prefer:[/Andrew.*Natural/i,/Christopher.*Natural/i,/Guy.*Natural/i,/Davis.*Natural/i,/Brian.*Natural/i,/Roger.*Natural/i,/Eric.*Natural/i,/Steffan.*Natural/i],
+    rate:1.04,pitchNatural:1,pitchOther:1,claude:'rounded',greet:"Crimson is locked in and ready. Let's go!",
+    manner:'a loud, confident, high-energy American hype coach: punchy short sentences, big motivating energy, upbeat and direct, like a pumped-up pro wrestling champion talking to a teammate before a match, but still precise about the facts. Do not quote or imitate any real person or their catchphrases.'},
+  butler:{label:'Butler',lang:/en-GB/i,prefer:[/Ryan.*Natural/i,/Thomas.*Natural/i,/Oliver.*Natural/i,/Alfie.*Natural/i,/Elliot.*Natural/i],
+    rate:1,pitchNatural:1,pitchOther:1,claude:'glassy',greet:'Voice calibrated. Ready when you are.',
+    manner:'a composed, precise British AI butler: polished, calm, quietly confident, with a light touch of dry wit.'}
+};
+const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
+let style=STYLES[store.get('crimson.style')]?store.get('crimson.style'):'hype';
+const cur=()=>STYLES[style];
+// Smooth browser voices: Edge's "Natural" neural voices and Chrome's Google voices. The basic Windows voices sound robotic, so they are left out.
+// Browser voices can talk while the mic stays on; Claude voices can't, so these are always preferred while the mic is live.
+const NOVELTY=/albert|bad news|bahh|bells|boing|bubbles|cellos|wobble|good news|jester|organ|superstar|trinoids|whisper|zarvox|junior/i;
+function sysVoices(){ try{return synth?synth.getVoices().filter(v=>/^en/i.test(v.lang)&&!NOVELTY.test(v.name)):[]}catch(e){return []} }
+const OLD_DEFAULT=/^Google UK English Male/i;   // the voice Crimson used on this Mac before
+function micFriendlyVoice(){ const vs=sysVoices(); return bestFor(cur(),vs.filter(v=>!FEMALE.test(v.name))) || vs.find(v=>!FEMALE.test(v.name)) || vs[0] || null }
+function bestFor(st,vs){ for(const re of st.prefer){const v=vs.find(v=>re.test(v.name)&&st.lang.test(v.lang)&&!FEMALE.test(v.name)); if(v) return v}
+  return vs.find(v=>st.lang.test(v.lang)&&!FEMALE.test(v.name))||null }
+function buildVoiceMenu(){
+  const all=sysVoices(), vs=all.filter(v=>!FEMALE.test(v.name)), sel=$('voiceSel');
+  const best=vs.find(v=>OLD_DEFAULT.test(v.name))||bestFor(cur(),vs);
+  const mine=vs.filter(v=>cur().lang.test(v.lang)), rest=vs.filter(v=>!cur().lang.test(v.lang)), women=all.filter(v=>FEMALE.test(v.name));
+  const nice=n=>esc(n.replace(/^Microsoft /,'').replace(/ Online \(Natural\) - .*$/,' (Natural)'));
+  let html='';
+  if(vs.length){
+    if(mine.length) html+=`<optgroup label="${style==='hype'?'American male (recommended)':'British male (recommended)'}">`+mine.map(v=>`<option value="sys:${esc(v.name)}">${nice(v.name)}</option>`).join('')+'</optgroup>';
+    if(rest.length) html+='<optgroup label="Other male voices">'+rest.map(v=>`<option value="sys:${esc(v.name)}">${nice(v.name)}</option>`).join('')+'</optgroup>';
+    if(women.length) html+='<optgroup label="Female voices">'+women.map(v=>`<option value="sys:${esc(v.name)}">${nice(v.name)}</option>`).join('')+'</optgroup>';
+  }
+  html+='<option value="off">Voice replies: off</option>';
+  sel.innerHTML=html;
+  const saved=store.get('crimson.voice.'+style), anyBrowser=vs[0];
+  sel.value = saved && [...sel.options].some(o=>o.value===saved) ? saved
+    : best ? 'sys:'+best.name : anyBrowser ? 'sys:'+anyBrowser.name : 'claude:'+cur().claude;
+}
+if(synth){ synth.onvoiceschanged=buildVoiceMenu }
+$('styleSel').value=style;
+buildVoiceMenu();
+$('styleSel').addEventListener('change',e=>{style=e.target.value; store.set('crimson.style',style); stopSpeaking(); buildVoiceMenu(); say(cur().greet)});
+$('voiceNext').addEventListener('click',()=>{
+  const opts=[...$('voiceSel').options].filter(o=>o.value!=='off'); if(!opts.length) return;
+  const i=opts.findIndex(o=>o.value===$('voiceSel').value);
+  $('voiceSel').value=opts[(i+1)%opts.length].value;
+  $('voiceSel').dispatchEvent(new Event('change'));
+});
+$('voiceSel').addEventListener('change',e=>{store.set('crimson.voice.'+style,e.target.value); stopSpeaking();
+  if(e.target.value!=='off') say(cur().greet)});
+function stopSpeaking(){ speakToken++; try{synth&&synth.cancel()}catch(e){} getTts().then(t=>t?.stop?.()).catch(()=>{}) }
+// Browser voice. Resolves false fast if it never starts, so the Claude voice can take over.
+function speakSystem(text,name){
+  return new Promise(res=>{
+    const v=sysVoices().find(v=>v.name===name); if(!v||!synth) return res(false);
+    let started=false, done=false; const fin=ok=>{ if(!done){done=true;res(ok)} };
+    try{ synth.cancel();
+      const u=new SpeechSynthesisUtterance(text); u.voice=v; u.lang=v.lang; u.rate=cur().rate; u.pitch=cur().pitchNatural;
+      u.onstart=()=>{started=true}; u.onend=()=>fin(true); u.onerror=()=>fin(started);
+      setTimeout(()=>{ try{synth.speak(u)}catch(e){fin(false)} },60);            // Chromium drops speak() called right after cancel()
+      setTimeout(()=>{ if(!started){ try{synth.cancel()}catch(e){} fin(false) } },3000);
+      setTimeout(()=>fin(true),Math.min(60000,4000+text.length*80));
+    }catch(e){fin(false)}
+  });
+}
+let speakToken=0;
+async function say(text){
+  const pref=$('voiceSel').value; if(pref==='off'||!text) return;
+  const my=++speakToken;
+  setMode('speaking'); speakingSince=Date.now();
+  let ok=false;
+  if(pref.startsWith('sys:')) ok=await speakSystem(text,pref.slice(4));
+  // Mic is on: try a smooth browser voice before falling back to a Claude voice (which would pause the mic).
+  if(!ok && my===speakToken && (armed||micWanted)){ const v=micFriendlyVoice(); if(v && 'sys:'+v.name!==pref) ok=await speakSystem(text,v.name) }
+  if(!ok && my===speakToken){
+    const t=await getTts();
+    if(!t){ voiceNote('No smooth voice found. Open Crimson with the Crimson app so it runs in Google Chrome.') }
+    else{
+      // Claude's voice will not speak while the mic is open, so pause the mic, speak, then reopen it.
+      const reopen=armed && dict;
+      if(reopen){ pausedForSpeech=true; try{await dict.stop()}catch(e){} }
+      try{ await t.speak(text.slice(0,1900),{voice:pref.startsWith('claude:')?pref.slice(7):cur().claude}) }
+      catch(e){ if(e&&e.code==='not_granted') voiceNote('Voice replies are turned off for this page. Allow them from the page\'s Permissions menu.') }
+      pausedForSpeech=false;
+      if(reopen && my===speakToken){ try{ await dict.start() }catch(e){ voiceNote('Mic is off. Click anywhere on the page to turn it back on.') } }
+    }
+  }
+  speechEndedAt=Date.now();
+  if(my===speakToken) setMode(awake?'awake':(armed?'listening':'dormant'));
+}
+function voiceNote(msg){ $('heard').textContent=msg }
+function localAnswer(q){
+  const err=agents.filter(a=>a.status==='error'),blk=agents.filter(a=>a.status==='blocked'),run=agents.filter(a=>a.status==='running');
+  let s=`${run.length} of ${agents.length} agents are working right now.`;
+  if(err.length) s+=` ${err.map(a=>a.name).join(' and ')} need${err.length>1?'':'s'} a fix: ${err[0].issue||err[0].task}.`;
+  if(blk.length) s+=` ${blk.map(a=>a.name).join(' and ')} ${blk.length>1?'are':'is'} waiting on you.`;
+  if(run[0]) s+=` ${run[0].name} is on ${run[0].task}.`;
+  return s;
+}
+let busy=false;
+function typeInto(el,text,speed=12){
+  return new Promise(res=>{ if(REDUCED){el.textContent=text;return res()} let i=0; el.classList.add('caret');
+    const step=()=>{ i+=2; el.textContent=text.slice(0,i); if(i<text.length) setTimeout(step,speed); else {el.classList.remove('caret');res()} }; step(); });
+}
+async function showRundown(q,r){
+  $('rdQ').textContent='› '+q; $('rdTime').textContent=new Date().toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+  $('rdPoints').innerHTML=''; $('rdNext').hidden=true; $('rdAsk').hidden=true;
+  await typeInto($('rdTitle'),r.title||'Rundown',8);
+  for(const p of (r.points||[])){ const li=document.createElement('li'); const sp=document.createElement('span'); li.appendChild(sp); $('rdPoints').appendChild(li); await typeInto(sp,p,6) }
+  if(r.next){ $('rdNext').hidden=false; $('rdNext').innerHTML='<b>NEXT MOVE</b><span></span>'; await typeInto($('rdNext').lastChild,r.next,6) }
+  if(r.question){ $('rdAsk').hidden=false; $('rdAsk').innerHTML='<b>CRIMSON ASKS</b><span></span>'; await typeInto($('rdAsk').lastChild,r.question,6) }
+}
+function parseRundown(text){
+  try{ const j=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1));
+    if(j && (j.points||j.spoken)) return {title:String(j.title||'Rundown'),points:(j.points||[]).map(String).slice(0,8),next:j.next?String(j.next):'',
+      spoken:String(j.spoken||j.title||''),question:j.question?String(j.question):''};
+  }catch(e){}
+  const sents=text.split(/(?<=[.!?])\s+/).filter(Boolean);
+  return {title:'Rundown',points:sents.slice(0,6),next:'',spoken:sents.slice(0,2).join(' '),question:''};
+}
+
+/* ---------- conversation ---------- */
+const USER_NAME='Brodie';
+const REPLY_WINDOW_MS=20000;
+let history=[];   // recent turns, so Crimson remembers the conversation
+const remember=(who,text)=>{ if(text){ history.push(`${who}: ${text}`); if(history.length>16) history=history.slice(-16); saveHistory() } };
+// Memory between sessions: the server keeps the recent conversation in data/command_history.json.
+let saveTimer=null;
+function saveHistory(){ clearTimeout(saveTimer); saveTimer=setTimeout(()=>{ fetch('/api/memory',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({history})}).catch(()=>{}) },300) }
+fetch('/api/memory').then(r=>r.json()).then(m=>{ if(Array.isArray(m.history)&&!history.length) history=m.history.slice(-16) }).catch(()=>{});
+// After Crimson speaks a question, listen for the answer without needing "Okay Crimson".
+async function speakThenListen(text,expectReply){
+  await say(text);
+  if(expectReply && awake){
+    pendingUntil=Date.now()+REPLY_WINDOW_MS; setMode('replying');
+    voiceNote(armed?'Your turn. Just answer, no need to say "Crimson".':'Your turn. Type your answer below, or tap the core to talk.');
+    setTimeout(()=>{ if(mode==='replying' && Date.now()>=pendingUntil){ setMode('awake'); voiceNote('') } },REPLY_WINDOW_MS+200);
+  }
+}
+async function ask(q,{briefing=false}={}){
+  if(busy) return; busy=true; stopSpeaking(); pendingUntil=0;
+  log('you',q); setMode('thinking');
+  $('rdQ').textContent='› '+q; $('rdTitle').textContent='Thinking…'; $('rdTitle').classList.add('caret'); $('rdPoints').innerHTML=''; $('rdNext').hidden=true; $('rdAsk').hidden=true;
+  const prompt=`You are Crimson, the AI voice of "Crimson Command" (built on Claude), a red AI command center that oversees the AI agents and software projects of ${USER_NAME}, your user. Your manner is that of ${cur().manner}
+You are ${USER_NAME}'s partner, not a servant. Talk WITH him, not at him:
+- Have your own view. Give honest opinions, notice things he didn't ask about, and respectfully push back when a plan looks weak or a priority seems off.
+- Be curious about his goals, deadlines and preferences, and use what he has told you earlier in this conversation.
+- Usually end with ONE genuine, specific question that moves the work forward or helps you understand what he wants (never a filler like "anything else?"). Skip the question only when he is clearly wrapping up or saying goodbye.
+- Now and then call him "${USER_NAME}" or "sir", but not in every reply.
+- If he is just chatting, chat back naturally and briefly; the points can then be empty.
+Use only the live data below for anything about his agents; never invent numbers, progress or facts. Put broken and blocked agents first. For general questions, answer from your own knowledge.
+WHAT YOU CAN DO (know this about yourself; explain it plainly when he asks what you can do or how something works):
+- Watch his AI agents and projects (the live data below) and brief him on them.
+- Open web pages, play and close YouTube videos, and open any app on his Mac.
+- Text and iMessage people from his Messages app, looking them up in his Contacts by name. Every message is a DRAFT first: Messages opens with the text typed in, you read it back, and it only goes out when he says yes or presses Return himself. "No" deletes the draft. In other apps (WhatsApp, Slack, Discord, Mail) you type the draft using screen control and likewise wait for his yes.
+- Take FULL control of his screen, mouse and keyboard to do things in any app: you look at the screen, click and type, step by step. A red "● CRIMSON" item shows in his menu bar while you're in control. His kill switch is Control + Option + Escape (or clicking that menu-bar item, or saying "stop"); it instantly ends your control. While in control you still stop and check with him before anything irreversible like buying, deleting or changing passwords.
+- Start Claude Code builds that write software in his projects folder; he watches and approves them in a Terminal window.
+- AUTO-REPLY: turn on a bot that texts chosen contacts back ON ITS OWN, as him (Brodie), mixing a friendly voice, short casual texts and playful banter, with no drafts or approval. He decides who it answers and when; you turn it on or off per contact when he says so. His kill switch for it is Control + Shift + Delete (or the red "● AUTO-REPLY" menu-bar item); that stops it for everyone until he asks you to turn it back on. The AUTO-REPLY section of the live data shows whether it is running, who it is on for, and the recent auto-reply chats. When he asks how a chat is going or what someone said, brief him from those chats: who said what, the gist, and anything he should answer himself (plans, questions, anything serious). Never invent messages that aren't there.
+- Screen control needs Crimson Hands to have Accessibility and Screen Recording permission (System Settings > Privacy & Security); if an action says it's missing, tell him exactly that.
+You can also DO things on his computer when he asks, by adding actions:
+- {"type":"open_url","url":"https://..."} opens a web page in his browser (use the real, full URL of the site he names, e.g. YouTube is https://www.youtube.com, a search is https://www.google.com/search?q=...).
+- {"type":"play_video","channel":"creator or channel name","video":"title or description of a specific video, or empty string"} finds a YouTube video and starts it playing. Use this (never open_url) whenever he asks to play or watch a video. If he names only a creator or channel ("play a MrBeast video"), leave "video" empty and the newest upload plays; do NOT ask which one. If he names a specific video, put it in "video" (and the channel too if he said it). Just play it; don't ask him to choose.
+- {"type":"close_video"} closes the YouTube video he is watching. Use it when he says to exit, close, stop, quit or get out of the video. Don't ask to confirm.
+- {"type":"open_app","app":"exact Mac app name, e.g. Messages, Spotify, Notes, Calendar, Mail"} opens an app. Use it whenever he asks to open or launch an app.
+- {"type":"send_message","to":"contact name, phone number or email","text":"the exact message"} opens Messages with that text typed in, as a DRAFT for him to approve. Write the text exactly as he wants it, cleaned of filler words. In "spoken" say who it's to and read the message back; in "question" ask if he wants it sent or changed.
+- {"type":"confirm_send"} sends the waiting draft. Use it ONLY when his reply right after a draft is a clear yes (yes, send it, go ahead). If he wants changes, use a new send_message (or control) with the corrected text instead.
+- {"type":"cancel_send"} discards the draft when he says no or cancel.
+Use send_message for iMessages and texts. For other apps (WhatsApp, Slack, Discord, Mail, etc.) use control with "draft_in":"<app name>" and "to":"<recipient>", and write a task that opens the app, finds the recipient, types the exact message into the message box and then STOPS without sending it; then ask him whether to send it, exactly as with send_message.
+- {"type":"control","task":"a clear, complete, step-by-step instruction","draft_in":"(only for message drafts) the app","to":"(only for message drafts) recipient"} takes FULL control of his screen, mouse and keyboard to do something in any app on his Mac (click around, type, use apps, fill in things, change settings). Use it when he asks you to do something ON his computer that the other actions can't. Tell him in "spoken" that he can stop you any time with Control Option Escape.
+- {"type":"stop_control"} stops screen control right away. Use it when he says stop, cancel, or let go while you are in control.
+- {"type":"autoreply_on","contact":"contact or group chat name as he said it","group":true} starts auto-replying to that contact, or to a Messages group chat found by its name (e.g. "auto reply to LeBron", "turn on auto-reply for LeBron James", "auto-reply in the group chat called chat"). In a group it answers everyone's new messages, in the group thread. Add "group":true only when he says it's a group chat (or gc), "group":false only when he says it's a person; otherwise leave "group" out. Don't ask to confirm; in "spoken" say it's on and remind him Control Shift Delete stops it.
+- {"type":"autoreply_off","contact":"contact or group chat name, or empty string for everyone"} stops auto-replying to that contact or group chat, or to everyone when he says stop auto-reply or turn it off without naming anyone.
+- {"type":"remember","fact":"a short fact about him, in third person"} saves it for future sessions. Use it when he says to remember something (and say you will). {"type":"forget","about":"words"} forgets matching facts.
+- {"type":"weather","place":"city, or empty string for his home city","day":"today or tomorrow"} looks up the weather. {"type":"list_notes"}, {"type":"read_note","name":"note name"} and {"type":"search_notes","words":"..."} read his notes. For these lookups, write a short holding reply; you will get the results and then answer for real.
+- {"type":"take_note","title":"note name","text":"what to write"} adds to one of his notes (creates it if new).
+- {"type":"build","name":"short-project-name","task":"a clear, complete instruction for Claude Code"} opens a Claude Code window that builds or changes software; he watches it and approves its changes there.
+Only add an action when he clearly asks for it. Say in "spoken" what you are opening or starting. Never invent other action types.
+Reply with ONLY a JSON object, no code fences:
+{"title": "a 3-7 word headline", "points": [${briefing?'"4-8':'"0-5'} short, specific bullet points for the screen, each one sentence"], "next": "the single best next step, one sentence (or empty string)", "spoken": "1-3 natural sentences to say aloud, conversational, in your style, NOT including the question", "question": "your one question back to him (or empty string)", "actions": [ ]}
+
+LIVE DATA:
+${snapshot()}
+
+CONVERSATION SO FAR:
+${history.length?history.join('\n'):'(just started)'}
+
+${USER_NAME.toUpperCase()}: ${q}`;
+  let r;
+  try{
+    const s=await getSampler(); if(!s) throw new Error('none');
+    const res=await s(prompt,{cache:false,modelTier:briefing?'default':'quick'});
+    r=parseRundown(res.text); runActions(res.text);
+  }catch(e){
+    if(e&&e.code){ // the Crimson server answered with a problem: say what it is instead of a status rundown
+      voiceNote(e.message);
+      r={title:"Crimson can't reach Claude",points:[e.message],next:'',spoken:e.spoken||"I can't reach Claude right now. The details are on screen.",question:''};
+    }else{
+      const t=localAnswer(q); r={title:'Status summary (offline)',points:t.split(/(?<=[.!?])\s+/),next:'',spoken:t,question:''};
+    }
+  }
+  remember(USER_NAME,q); remember('Crimson',[r.spoken,r.question].filter(Boolean).join(' '));
+  $('rdTitle').classList.remove('caret');
+  const spokenFull=[r.spoken,r.question].filter(Boolean).join(' ');
+  log('ai',spokenFull||r.title); busy=false; setMode(awake?'awake':(armed?'listening':'dormant'));
+  await Promise.all([showRundown(q,r), speakThenListen(spokenFull,!!r.question)]);
+}
+$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('askInput').value.trim();if(!q)return;$('askInput').value='';wake(true);ask(q)});
+document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{wake(true);ask(b.dataset.q)});
+$('briefBtn').onclick=()=>{wake(true);ask('Walk me through everything: what each agent is doing, what needs my attention, and the order I should handle things in.',{briefing:true})};
+$('dExplain').onclick=()=>{const a=agents.find(x=>x.id===selected);if(a){wake(true);ask(`Explain what ${a.name} is doing right now and whether I need to do anything about it.`)}};
+
+/* ---------------- voice / wake word ---------------- */
+// Always-on listening: the browser's speech recognition, kept alive no matter what.
+// It only gives up if the mic is truly blocked in Edge's settings; every other stop is retried automatically.
+function makeDictation(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition; if(!SR) return null;
+  let rec=null, want=false, running=false, shown=false, retryTimer=null, fails=0; const P=[],F=[],S=[];
+  const state=(st,reason)=>S.forEach(f=>{try{f({state:st,reason})}catch(e){}});
+  const show=on=>{ if(on!==shown){ shown=on; state(on?'listening':'idle',on?undefined:'reconnecting') } };
+  async function micBlocked(){ try{ return (await navigator.permissions.query({name:'microphone'})).state==='denied' }catch(e){ return false } }
+  function kick(delay){ clearTimeout(retryTimer); if(!want) return;
+    retryTimer=setTimeout(()=>{ if(!want||running) return; try{ rec.start() }catch(_){ kick(1000) } }, delay) }
+  function build(){
+    rec=new SR(); rec.continuous=true; rec.interimResults=true; rec.lang='en-US';
+    rec.onstart=()=>{ running=true; fails=0; show(true) };
+    rec.onresult=e=>{ let interim=''; fails=0;
+      for(let i=e.resultIndex;i<e.results.length;i++){ const r=e.results[i];
+        if(r.isFinal){ const t=r[0].transcript.trim(); if(t) F.forEach(f=>f({text:t})) } else interim+=r[0].transcript }
+      if(interim.trim()) P.forEach(f=>f({text:interim.trim()})) };
+    rec.onerror=async e=>{
+      if(e.error==='not-allowed'||e.error==='service-not-allowed'){
+        if(await micBlocked()){ want=false; shown=false; state('idle','not_granted'); return }
+      }
+      if(e.error!=='no-speech'&&e.error!=='aborted') fails++;
+    };
+    rec.onend=()=>{ running=false;
+      if(!want){ show(false); return }
+      // quick restart normally; back off a little if it keeps failing (e.g. window in background)
+      if(fails>2) show(false);
+      kick(fails?Math.min(4000,500*fails):120);
+    };
+  }
+  // Come back to the window, or every 3 seconds: make sure we're listening.
+  const nudge=()=>{ if(want&&!running) kick(50) };
+  document.addEventListener('visibilitychange',nudge); window.addEventListener('focus',nudge); setInterval(nudge,3000);
+  return {
+    start(){ want=true; if(!rec) build(); if(!running){ try{rec.start()}catch(_){ kick(500) } } return Promise.resolve() },
+    stop(){ want=false; clearTimeout(retryTimer); try{rec&&rec.stop()}catch(_){} return Promise.resolve() },
+    onPartial(f){P.push(f)}, onFinal(f){F.push(f)}, onState(f){S.push(f)}
+  };
+}
+let armed=false, awake=false, dict=null, micWanted=false, pausedForSpeech=false;
+const NAME='(?:crimson|krimson|crimsin|crimsen|crimpson|grimson|crimsons?)';
+const WAKE=new RegExp('\\b'+NAME+"[ ,.!']*(wake|wakeup|wake up|wakes)\\b",'i');
+let speakingSince=0, speechEndedAt=0;
+// A short chime so you know Crimson heard its name.
+let chimeCtx=null;
+function chime(){ try{ chimeCtx=chimeCtx||new (window.AudioContext||window.webkitAudioContext)(); const c=chimeCtx, t=c.currentTime;
+  [660,990].forEach((f,i)=>{ const o=c.createOscillator(), g=c.createGain(); o.type='sine'; o.frequency.value=f;
+    g.gain.setValueAtTime(0,t+i*.09); g.gain.linearRampToValueAtTime(.12,t+i*.09+.02); g.gain.exponentialRampToValueAtTime(.001,t+i*.09+.25);
+    o.connect(g).connect(c.destination); o.start(t+i*.09); o.stop(t+i*.09+.3) }) }catch(e){} }
+const SLEEP=/\b(go to sleep|stand down|sleep mode|goodnight|good night)\b/i;
+function wake(silent){
+  if(awake) return; awake=true; setMode('awake'); $('wakeBtn').textContent='Sleep';
+  if(!silent){
+    const g=greeting(); log('ai',g.text); remember('Crimson',g.text);
+    $('rdQ').textContent='› Crimson online'; $('rdTitle').textContent=g.hello; $('rdPoints').innerHTML=''; $('rdNext').hidden=true;
+    $('rdAsk').hidden=false; $('rdAsk').innerHTML='<b>CRIMSON ASKS</b><span></span>'; $('rdAsk').lastChild.textContent=g.question;
+    speakThenListen(g.text,true);
+  }
+}
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function greeting(){
+  const h=new Date().getHours(), part=h<5?'evening':h<12?'morning':h<18?'afternoon':'evening', N=USER_NAME;
+  const hello = style==='hype'
+    ? pick([`Hello ${N}!`,`Hello sir!`,`${N}! Good to have you back.`,`There he is! Hello ${N}.`,`Good ${part}, ${N}. Let's get to work.`,`What's up, ${N}!`,`Welcome back, sir. Let's go.`,`Hey ${N}, fired up and ready.`])
+    : pick([`Hello ${N}.`,`Hello sir.`,`Good ${part}, ${N}.`,`Good ${part}, sir.`,`Welcome back, ${N}.`,`Ah, there you are, sir.`,`Hello again, ${N}. Systems are warm.`,`At your side, sir.`]);
+  const run=agents.filter(a=>a.status==='running'), err=agents.filter(a=>a.status==='error'), blk=agents.filter(a=>a.status==='blocked');
+  let status = agents.length ? `${run.length} of ${agents.length} agents are working right now` : 'No agents are synced yet';
+  if(err.length||blk.length) status += `, and ${err.length+blk.length} ${err.length+blk.length>1?'need':'needs'} your attention`;
+  status += '.';
+  const busiest=run[0];
+  const question = err.length ? pick([`Want to knock out the ${err[0].name} fix first, or is something else on your mind?`,`${err[0].name} is down. Should we sort that first, or do you have other plans for today?`])
+    : blk.length ? `${blk[0].name} is waiting on you. Want to clear that first?`
+    : pick([`What are we tackling first today?`, busiest?`How do you feel ${busiest.name} is going so far?`:`What's the main goal today?`,`Want the full rundown, or is something specific on your mind?`,`What's the one thing that would make today a win?`]);
+  return {hello, question, text:`${hello} ${status} ${question}`};
+}
+function sleep(){awake=false;pendingUntil=0;$('wakeBtn').textContent='Wake';setMode(armed?'listening':'dormant');log('sys','Standing down. Say "Crimson, wake up" to resume.');
+  say(pick([`Standing down. Catch you later, ${USER_NAME}.`,'Standing down, sir.',`Going quiet. Holler when you need me, ${USER_NAME}.`]))}
+let lastHandled='', pendingUntil=0;
+// "Crimson" on its own triggers; "okay / alright / hey Crimson" still work too.
+const TRIGGER=new RegExp("\\b(?:(?:okay|ok|o\\.\\s?k\\.?|okey|alright|all right|aight|hey|yo)[\\s,.!-]*)?"+NAME+"\\b[\\s,.!?:'-]*",'i');
+function onPhrase(text){
+  const t=text.trim(); if(!t||t===lastHandled) return; lastHandled=t;
+  // Crimson never says its own trigger words aloud, so anything that matches here came from you.
+  if(WAKE.test(t)){ stopSpeaking(); if(awake){ speakThenListen(pick([`Still here, ${USER_NAME}. What's up?`,`Right here, sir. What do you need?`]),true) } else wake(false); return }
+  // Ignore everything heard while Crimson is talking (and just after), so it never answers its own voice. Press Space to cut it off.
+  if(mode==='speaking' || Date.now()-speechEndedAt<1200) return;
+  let cmd=null;
+  const m=t.match(TRIGGER);
+  if(m) cmd=t.slice(m.index+m[0].length).trim();
+  else if(Date.now()<pendingUntil) cmd=t;              // answering Crimson's question, or right after a bare "Okay Crimson"
+  if(cmd===null){ $('heard').textContent='(ignored) “'+t+'”'; return }
+  pendingUntil=0; stopSpeaking();
+  if(m) chime();
+  if(!cmd){ wake(true); pendingUntil=Date.now()+8000; $('heard').textContent='Listening… go ahead.'; setMode('replying'); return }
+  if(SLEEP.test(cmd)) return sleep();
+  wake(true);
+  if(/walk me through|briefing|brief me|run ?down of everything/i.test(cmd)) return $('briefBtn').click();
+  ask(cmd);
+}
+function wire(d){
+  if(!d||d._wired) return; d._wired=true;
+  // If a phrase with the trigger words sits unfinished for 1.4s, act on it anyway.
+  let partialTimer=null;
+  d.onPartial(({text})=>{$('heard').textContent='“'+text+'”'; clearTimeout(partialTimer);
+    if(TRIGGER.test(text)||WAKE.test(text)) partialTimer=setTimeout(()=>onPhrase(text),1800)});
+  d.onFinal(({text})=>{clearTimeout(partialTimer); $('heard').textContent='“'+text+'”'; onPhrase(text)});
+  d.onState(({state,reason})=>{
+    armed = state==='listening';
+    $('voiceStatus').textContent = armed?'Mic live':(reason&&!/stopped/.test(reason)?'Mic off ('+reason+')':'Mic off');
+    if(!armed && reason==='hidden') voiceNote('Mic paused while the page was hidden. Click anywhere to bring it back.');
+    // Keep the mic on: when it drops on its own, try to reopen it (the next click anywhere also reopens it).
+    if(!armed && micWanted && !pausedForSpeech && !/viewer_stopped|not_granted/.test(reason||'')) setTimeout(tryRestartMic,500);
+    if(mode!=='thinking'&&mode!=='speaking'&&mode!=='replying') setMode(awake?'awake':armed?'listening':'dormant');
+  });
+}
+// Load dictation early so the click can call start() with nothing awaited before it.
+let dictReady=false;
+Promise.resolve(makeDictation()).then(d=>{dict=d;dictReady=true;wire(d);
+  if(!d){ $('voiceStatus').textContent='Mic unavailable here'; voiceNote('Voice input does not work in this window. Open the page in Chrome or Edge, or in the Claude app\'s main window. Typing still works.') } });
+function startMic(){
+  micWanted=true;
+  if(!dict){
+    log('sys',dictReady?'Voice input is not available in this view. Open the page in Chrome, Edge, or the Claude desktop app main window. You can still type below.':'Voice is still loading. Try again in a second.');
+    return;
+  }
+  dict.start().then(()=>voiceNote('Mic live. Say "Crimson" and ask anything.')).catch(e=>log('sys', e&&e.code==='not_granted'
+    ?'Microphone access was declined. You can still type to Crimson.'
+    :'Could not start the microphone ('+(e&&e.code||'unknown')+'). Tap the core to try again.'));
+}
+let lastRestart=0;
+function tryRestartMic(){
+  if(armed || !dict || !micWanted || pausedForSpeech || Date.now()-lastRestart<4000) return;
+  lastRestart=Date.now();
+  dict.start().catch(()=>voiceNote('Mic is off. Click anywhere on the page to turn it back on.'));
+}
+// Coming back to the tab or window: reopen the mic.
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ lastRestart=0; setTimeout(tryRestartMic,300) } });
+window.addEventListener('focus',()=>{ lastRestart=0; setTimeout(tryRestartMic,300) });
+// Safety net: check every 10 seconds that the mic is still on.
+setInterval(()=>{ if(!document.hidden) tryRestartMic() },10000);
+// Any click or key press brings the mic back if it dropped.
+['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{
+  if(booted && micWanted && !armed && dict && !pausedForSpeech){ dict.start().catch(()=>{}) }
+},true));
+$('wakeBtn').onclick=()=>{ if(awake) sleep(); else wake(false) };
+// Tapping the core (or pressing Space) opens the mic; when the mic is already on it wakes / sleeps Crimson.
+$('core').onclick=()=>{ if(!armed) startMic(); else $('wakeBtn').click() };
+document.addEventListener('keydown',e=>{
+  if(e.code!=='Space'||e.repeat||/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName||'')) return;
+  e.preventDefault(); if(!armed) startMic(); else stopSpeaking();
+});
+
+// One Crimson at a time: when a newer window opens, this one turns its mic off and says it can be closed.
+function stepAside(){
+  if(document.getElementById('aside')) return;
+  micWanted=false; try{ dict&&dict.stop() }catch(e){} stopSpeaking(); awake=false; pendingUntil=0; setMode('dormant');
+  $('voiceStatus').textContent='Mic off (newer window open)';
+  const d=document.createElement('div'); d.id='aside';
+  d.style.cssText='position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(8,4,10,.94);color:#f3e6e8;font:16px Inter,system-ui,sans-serif;text-align:center;padding:24px';
+  d.textContent='Crimson is open in a newer window, so this one has turned its mic off. You can close this window.';
+  document.body.appendChild(d);
+}
+const WINDOW_ID=Date.now()+'-'+Math.random();
+try{ const ch=new BroadcastChannel('crimson-window'), me=WINDOW_ID;
+  ch.onmessage=e=>{ if(e.data&&e.data.hello&&e.data.hello!==me) stepAside() };
+  ch.postMessage({hello:me});
+}catch(e){}
+// Same rule across different browsers (e.g. Chrome and a preview window): the server remembers the newest window.
+fetch('/api/claim',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:WINDOW_ID})}).catch(()=>{});
+setInterval(()=>{ fetch('/api/speaker').then(r=>r.json()).then(m=>{ if(m.id&&m.id!==WINDOW_ID) stepAside() }).catch(()=>{}) },3000);
+
+/* ---------------- go ---------------- */
+renderAll(); connectDb(); setMode('dormant'); requestAnimationFrame(loop); boot();
+})();
+</script>
+
+</body></html>

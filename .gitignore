@@ -25,3 +25,4 @@ data/agents.json
 data/settings.json
 data/history.json
 notes/
+data/command_history.json
