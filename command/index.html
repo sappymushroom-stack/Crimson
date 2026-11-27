@@ -461,13 +461,45 @@ function watchControl(){
         log('sys',(d.state==='done'?'✓ ':'■ ')+(d.result||'Screen control ended.')); try{ await say(d.result||'Done.') }catch(e){} } }catch(e){}
   },2000);
 }
+async function postAction(a){
+  try{ const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)});
+    const d=await r.json(); log('sys',(d.ok?'✓ ':'✗ ')+(d.message||'Action failed.')); return d }
+  catch(e){ log('sys','✗ Could not reach the Crimson server.'); return null }
+}
 async function runActions(text){
   let acts=[]; try{ acts=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1)).actions||[] }catch(e){ return }
   for(const a of acts.slice(0,3)){
-    try{ const r=await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(a)});
-      const d=await r.json(); log('sys',(d.ok?'✓ ':'✗ ')+(d.message||'Action failed.')); if(d.ok && d.control) watchControl(); if(d.say && d.message){ try{ await say(d.message) }catch(e){} } }catch(e){ log('sys','✗ Could not reach the Crimson server.') }
+    if(a.type==='confirm_call') continue;   // only his own spoken or typed yes can confirm a call (see callReply)
+    const d=await postAction(a); if(!d) continue;
+    if(d.ok && d.control) watchControl();
+    if(d.ok && d.call_id){ await readBackCall(d); continue }
+    if(d.say && d.message){ try{ await say(d.message) }catch(e){} }
   }
 }
+/* ---------------- calls ----------------
+   The server looks the contact up and sends back a read-back. Crimson says the name and number, then the very next
+   thing he says (or types) decides: a plain yes dials, anything else cancels. No answer within the time limit cancels too. */
+let pendingCall=null;   // the server decides whether his words are a clear yes (CLEAR_YES in server.py)
+const HANG_UP=/^(?:please )?(?:hang up|end (?:the |this )?call|hang up the (?:call|phone))\b/i;
+async function readBackCall(d){
+  for(let i=0;i<60 && (busy||mode==='speaking');i++) await new Promise(r=>setTimeout(r,250));   // let the chat reply finish first
+  pendingCall={id:d.call_id, until:Date.now()+d.ttl*1000};
+  const mine=pendingCall;
+  setTimeout(()=>{ if(pendingCall===mine){ pendingCall=null; postAction({type:'cancel_call',expired:true}); say("I didn't hear a yes, so I didn't call.") } }, d.ttl*1000);
+  remember('Crimson',d.readback); log('ai',d.readback);
+  await say(d.readback);
+  if(pendingCall===mine){ setMode('replying'); voiceNote('Say "yes" to dial, or "no" to cancel.') }
+}
+// Returns true when the words were his answer to a call read-back (so nothing else should handle them).
+function callReply(words){
+  if(!pendingCall) return false;
+  const c=pendingCall; pendingCall=null; pendingUntil=0;
+  log('you',words); remember(USER_NAME,words); setMode(awake?'awake':(armed?'listening':'dormant'));
+  if(Date.now()>c.until){ postAction({type:'cancel_call',expired:true}); say("That took too long, so I didn't call."); return true }
+  postAction({type:'confirm_call',call_id:c.id,heard:words}).then(d=>{ if(d&&d.message) say(d.message) });
+  return true;
+}
+function hangUp(){ pendingCall=null; postAction({type:'hang_up'}).then(d=>{ if(d&&d.say&&d.message) say(d.message) }) }
 const getSampler=()=>Promise.resolve(async (prompt,opts={})=>{
   const effort=opts.modelTier==='default'?'medium':'low';
   const r=await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,effort})});
@@ -632,6 +664,7 @@ WHAT YOU CAN DO (know this about yourself; explain it plainly when he asks what 
 - Watch his AI agents and projects (the live data below) and brief him on them.
 - Open web pages, play and close YouTube videos, and open any app on his Mac.
 - Text and iMessage people from his Messages app, looking them up in his Contacts by name. Every message is a DRAFT first: Messages opens with the text typed in, you read it back, and it only goes out when he says yes or presses Return himself. "No" deletes the draft. In other apps (WhatsApp, Slack, Discord, Mail) you type the draft using screen control and likewise wait for his yes.
+- Call people from his Mac (FaceTime audio, or through his iPhone), looking them up in his Contacts by name. You always read back the name and number first and only dial after his clear yes. He can say "Crimson, hang up" to end a call.
 - Take FULL control of his screen, mouse and keyboard to do things in any app: you look at the screen, click and type, step by step. A red "● CRIMSON" item shows in his menu bar while you're in control. His kill switch is Control + Option + Escape (or clicking that menu-bar item, or saying "stop"); it instantly ends your control. While in control you still stop and check with him before anything irreversible like buying, deleting or changing passwords.
 - Start Claude Code builds that write software in his projects folder; he watches and approves them in a Terminal window.
 - AUTO-REPLY: turn on a bot that texts chosen contacts back ON ITS OWN, as him (Brodie), mixing a friendly voice, short casual texts and playful banter, with no drafts or approval. He decides who it answers and when; you turn it on or off per contact when he says so. His kill switch for it is Control + Shift + Delete (or the red "● AUTO-REPLY" menu-bar item); that stops it for everyone until he asks you to turn it back on. The AUTO-REPLY section of the live data shows whether it is running, who it is on for, and the recent auto-reply chats. When he asks how a chat is going or what someone said, brief him from those chats: who said what, the gist, and anything he should answer himself (plans, questions, anything serious). Never invent messages that aren't there.
@@ -644,6 +677,8 @@ You can also DO things on his computer when he asks, by adding actions:
 - {"type":"send_message","to":"contact name, phone number or email","text":"the exact message"} opens Messages with that text typed in, as a DRAFT for him to approve. Write the text exactly as he wants it, cleaned of filler words. In "spoken" say who it's to and read the message back; in "question" ask if he wants it sent or changed.
 - {"type":"confirm_send"} sends the waiting draft. Use it ONLY when his reply right after a draft is a clear yes (yes, send it, go ahead). If he wants changes, use a new send_message (or control) with the corrected text instead.
 - {"type":"cancel_send"} discards the draft when he says no or cancel.
+- {"type":"call","to":"contact name or phone number"} looks the person up in his Contacts and gets ready to call them (FaceTime audio, or a normal phone call through his iPhone). It NEVER dials by itself: Crimson then reads back the name and number and only dials if he says yes. Use it when he says call, ring or phone someone. In "spoken" just say you're looking them up (e.g. "Pulling up Mom's number."); do NOT read a number, ask to confirm, or put anything in "question", because the read-back and the yes/no happen automatically. There is no confirm action for calls; never try to confirm one.
+- {"type":"hang_up"} ends the call that's going on. Use it when he says hang up or end the call.
 Use send_message for iMessages and texts. For other apps (WhatsApp, Slack, Discord, Mail, etc.) use control with "draft_in":"<app name>" and "to":"<recipient>", and write a task that opens the app, finds the recipient, types the exact message into the message box and then STOPS without sending it; then ask him whether to send it, exactly as with send_message.
 - {"type":"control","task":"a clear, complete, step-by-step instruction","draft_in":"(only for message drafts) the app","to":"(only for message drafts) recipient"} takes FULL control of his screen, mouse and keyboard to do something in any app on his Mac (click around, type, use apps, fill in things, change settings). Use it when he asks you to do something ON his computer that the other actions can't. Tell him in "spoken" that he can stop you any time with Control Option Escape.
 - {"type":"stop_control"} stops screen control right away. Use it when he says stop, cancel, or let go while you are in control.
@@ -683,7 +718,8 @@ ${USER_NAME.toUpperCase()}: ${q}`;
   log('ai',spokenFull||r.title); busy=false; setMode(awake?'awake':(armed?'listening':'dormant'));
   await Promise.all([showRundown(q,r), speakThenListen(spokenFull,!!r.question)]);
 }
-$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('askInput').value.trim();if(!q)return;$('askInput').value='';wake(true);ask(q)});
+$('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('askInput').value.trim();if(!q)return;$('askInput').value='';wake(true);
+  if(callReply(q)) return; if(HANG_UP.test(q)){ log('you',q); return hangUp() } ask(q)});
 document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{wake(true);ask(b.dataset.q)});
 $('briefBtn').onclick=()=>{wake(true);ask('Walk me through everything: what each agent is doing, what needs my attention, and the order I should handle things in.',{briefing:true})};
 $('dExplain').onclick=()=>{const a=agents.find(x=>x.id===selected);if(a){wake(true);ask(`Explain what ${a.name} is doing right now and whether I need to do anything about it.`)}};
@@ -775,6 +811,7 @@ function onPhrase(text){
   if(WAKE.test(t)){ stopSpeaking(); if(awake){ speakThenListen(pick([`Still here, ${USER_NAME}. What's up?`,`Right here, sir. What do you need?`]),true) } else wake(false); return }
   // Ignore everything heard while Crimson is talking (and just after), so it never answers its own voice. Press Space to cut it off.
   if(mode==='speaking' || Date.now()-speechEndedAt<1200) return;
+  if(callReply(t)) return;                              // a call is waiting: this is his yes or no
   let cmd=null;
   const m=t.match(TRIGGER);
   if(m) cmd=t.slice(m.index+m[0].length).trim();
@@ -785,6 +822,7 @@ function onPhrase(text){
   if(!cmd){ wake(true); pendingUntil=Date.now()+8000; $('heard').textContent='Listening… go ahead.'; setMode('replying'); return }
   if(SLEEP.test(cmd)) return sleep();
   wake(true);
+  if(HANG_UP.test(cmd)){ log('you',cmd); return hangUp() }
   if(/walk me through|briefing|brief me|run ?down of everything/i.test(cmd)) return $('briefBtn').click();
   ask(cmd);
 }

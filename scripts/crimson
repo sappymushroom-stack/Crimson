@@ -5,8 +5,10 @@
 #   crimson talk       hands-free in the terminal
 #   crimson chat       type in the terminal
 #   crimson voices     pick a voice (terminal)
+#   crimson hangup     end the call Crimson started
 HERE="$HOME/Crimson"
 case "$1" in
+  hangup|hang-up) curl -s -X POST -H 'Content-Type: application/json' -d '{"type":"hang_up"}' http://127.0.0.1:7777/api/action; echo ;;
   ""|start) exec "$HERE/scripts/run.sh" ;;
   stop)     exec "$HERE/scripts/stop.sh" ;;
   restart)  "$HERE/scripts/stop.sh"; sleep 1; exec "$HERE/scripts/run.sh" ;;

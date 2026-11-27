@@ -762,6 +762,159 @@ def do_cancel_send():
     return 200, {"ok": True, "message": f"Okay, I won't send it. The draft is still in {m['app']} if you want it."}
 
 
+# ---------------------------------------------------------------- calls (FaceTime audio, or the iPhone through Continuity)
+# "call Mom": look her up in Contacts, read back the name and number, and dial ONLY after a clear yes.
+# The yes is checked here, in code: confirm_call needs the id of the waiting call (the model never sees it)
+# and the exact words he said, which must be a plain yes. Anything else cancels the call.
+# CRIMSON_CALL_VIA in .env: "iphone" (default: tel: links, a normal phone call through the iPhone when
+# "Calls from iPhone" is on, otherwise macOS offers FaceTime audio) or "facetime" (always FaceTime audio).
+CALL_VIA = CFG.get("CRIMSON_CALL_VIA", "iphone").strip().lower()
+CALL_TTL = 60  # seconds a read-back call waits for his yes
+CALL_LOG = os.path.join(HERE, "logs", "calls.log")
+# The WHOLE answer must be one of these (after punctuation is dropped), so "yes, but wait" or "no" never dials.
+CLEAR_YES = re.compile(
+    r"(?:(?:okay |ok |hey )?crimson )?"
+    r"(?:yes|yeah|yep|yup|yes please|(?:yes )?call (?:him|her|them|it)|(?:yes )?go ahead|do it|dial it|place the call|confirm(?:ed)?)", re.I)
+
+
+def is_clear_yes(words):
+    return bool(CLEAR_YES.fullmatch(" ".join(re.sub(r"[,.!?;:]+", " ", words).split())))
+
+
+_pending_call = {}  # the one call waiting for his yes: id, name, number, at
+
+
+def log_call(event, **info):
+    """One JSON line per step of every call attempt: logs/calls.log (gitignored)."""
+    try:
+        os.makedirs(os.path.dirname(CALL_LOG), exist_ok=True)
+        with open(CALL_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **info}) + "\n")
+    except OSError:
+        pass
+
+
+def resolve_phone(to):
+    """A phone number is used as-is; a name is looked up in Contacts. Returns (number, name, label) or (None, problem, None)."""
+    to = to.strip()
+    if re.fullmatch(r"[\d\s()+.-]{7,}", to) and len(re.sub(r"\D", "", to)) >= 7:
+        n = re.sub(r"[^\d+]", "", to)
+        return n, n, ""
+    open_contacts()
+    try:
+        rows = [r.split("\t") for r in osa(FIND_CONTACT, to).splitlines() if r.count("\t") == 3]
+    except Exception as e:
+        return None, f"I couldn't search your contacts ({e}). Allow access in System Settings > Privacy & Security > Contacts / Automation.", None
+    rows = [r for r in rows if r[1] == "phone"]
+    if not rows:
+        return None, f"I couldn't find a phone number for {to} in your contacts.", None
+    people = list(dict.fromkeys(r[0] for r in rows))
+    exact = [p for p in people if p.lower() == to.lower()]
+    if len(people) > 1 and len(exact) != 1:
+        return None, f"I found several people matching {to}: {', '.join(people[:5])}. Which one?", None
+    person = exact[0] if exact else people[0]
+    best = sorted((r for r in rows if r[0] == person), key=lambda r: not re.search(r"mobile|iphone|cell", r[2], re.I))[0]
+    label = re.sub(r"[_$!<>]", "", best[2]).strip().lower()  # Contacts labels look like _$!<Mobile>!$_
+    return re.sub(r"[^\d+]", "", best[3]), person, label
+
+
+def spoken_number(n):
+    """+15551234567 -> "5 5 5, 1 2 3, 4 5 6 7", so the voice reads it digit by digit."""
+    d = re.sub(r"\D", "", n)
+    if len(d) == 11 and d.startswith("1"):
+        d = d[1:]
+    groups = [d[:3], d[3:6], d[6:]] if len(d) == 10 else [d]
+    return ", ".join(" ".join(g) for g in groups if g)
+
+
+def do_call(a):
+    if not IS_MAC:
+        return 501, {"ok": False, "message": "Calling only works on a Mac."}
+    to = str(a.get("to", "")).strip()[:200]
+    if not to:
+        return 400, {"ok": False, "message": "Who should I call?", "say": True}
+    number, name, label = resolve_phone(to)
+    if not number:
+        log_call("not_found", asked=to, problem=name)
+        return 404, {"ok": False, "message": name, "say": True}
+    call_id = os.urandom(8).hex()
+    _pending_call.clear()
+    _pending_call.update(id=call_id, name=name, number=number, at=time.time())
+    log_call("read_back", asked=to, name=name, number=number, label=label)
+    what = f"{name}, {label} " if label and name != number else (f"{name}, " if name != number else "")
+    return 200, {"ok": True, "call_id": call_id, "ttl": CALL_TTL,
+                 "message": f"Call {name} at {number}? Say yes to dial.",
+                 "readback": f"Calling {what}{spoken_number(number)}. Should I dial? Say yes to call, or no to cancel."}
+
+
+def do_confirm_call(a):
+    c = dict(_pending_call)
+    heard = str(a.get("heard", "")).strip()[:200]
+    if not c or str(a.get("call_id", "")) != c["id"]:
+        log_call("refused", reason="no matching call waiting", heard=heard)
+        return 404, {"ok": False, "message": "There's no call waiting to be confirmed. Nothing was dialed.", "say": True}
+    _pending_call.clear()  # one answer per read-back, yes or not
+    if time.time() - c["at"] > CALL_TTL:
+        log_call("expired", name=c["name"], number=c["number"])
+        return 410, {"ok": False, "message": "That took too long, so I didn't call. Ask me again.", "say": True}
+    if not is_clear_yes(heard):
+        log_call("cancelled", name=c["name"], number=c["number"], heard=heard)
+        return 200, {"ok": True, "message": f"Okay, I won't call {c['name']}."}
+    scheme = "facetime-audio" if CALL_VIA == "facetime" else "tel"
+    out = subprocess.run(["open", f"{scheme}:{quote(c['number'], safe='+')}"], capture_output=True, text=True, timeout=15)
+    if out.returncode:
+        log_call("failed", name=c["name"], number=c["number"], via=scheme, error=out.stderr.strip()[:300])
+        return 502, {"ok": False, "message": f"I couldn't start the call: {out.stderr.strip() or 'FaceTime did not open'}.", "say": True}
+    log_call("dialed", name=c["name"], number=c["number"], via=scheme, heard=heard)
+    return 200, {"ok": True, "message": f"Calling {c['name']}. If macOS shows a Call button, click it. Say \"Crimson, hang up\" to end it."}
+
+
+def do_cancel_call(reason="cancelled"):
+    c = dict(_pending_call)
+    _pending_call.clear()
+    if not c:
+        return 200, {"ok": True, "message": "No call was waiting."}
+    log_call(reason, name=c["name"], number=c["number"])
+    return 200, {"ok": True, "message": f"Okay, I won't call {c['name']}."}
+
+
+# Ends the call from FaceTime's call window (FaceTime calls and iPhone calls both show there); quitting FaceTime is the fallback.
+HANG_UP = '''
+if application "FaceTime" is not running then return "none"
+try
+  tell application "System Events" to tell process "FaceTime"
+    repeat with w in windows
+      repeat with b in (buttons of w)
+        try
+          if (name of b) is in {"End", "End Call", "Hang Up", "Leave"} or (description of b) is in {"End", "End Call", "Hang Up", "Leave"} then
+            click b
+            return "clicked"
+          end if
+        end try
+      end repeat
+    end repeat
+  end tell
+end try
+tell application "FaceTime" to quit
+return "quit"
+'''
+
+
+def do_hang_up():
+    if not IS_MAC:
+        return 501, {"ok": False, "message": "Hanging up only works on a Mac."}
+    _pending_call.clear()
+    try:
+        how = osa(HANG_UP, timeout=15)
+    except Exception as e:
+        log_call("hang_up_failed", error=str(e)[:300])
+        return 502, {"ok": False, "message": f"I couldn't hang up ({e}). Click End on the call yourself.", "say": True}
+    log_call("hang_up", how=how)
+    if how == "none":
+        return 200, {"ok": True, "message": "There's no call going on."}
+    return 200, {"ok": True, "message": "Hung up."}
+
+
 # ---------------------------------------------------------------- auto-reply (projects/lebron-auto-reply)
 # A separate bot process answers texts from chosen contacts as him. Kill switch: Control+Shift+Delete (AutoReplyKill.app).
 AR_DIR = os.path.join(PROJECTS_DIR, "lebron-auto-reply")
@@ -1011,6 +1164,14 @@ def do_action(a):
         return do_confirm_send()
     if kind == "cancel_send":
         return do_cancel_send()
+    if kind == "call":
+        return do_call(a)
+    if kind == "confirm_call":
+        return do_confirm_call(a)
+    if kind == "cancel_call":
+        return do_cancel_call("expired" if a.get("expired") else "cancelled")
+    if kind == "hang_up":
+        return do_hang_up()
     if kind == "open_app":
         return do_open_app(a)
     if kind == "control":
