@@ -6,8 +6,10 @@
 #   crimson chat       type in the terminal
 #   crimson voices     pick a voice (terminal)
 #   crimson hangup     end the call Crimson started
+#   crimson sync       refresh Crimson's copy of your Contacts and Messages now
 HERE="$HOME/Crimson"
 case "$1" in
+  sync)     curl -s -X POST -H 'Content-Type: application/json' -d '{"type":"sync_people"}' http://127.0.0.1:7777/api/action; echo ;;
   hangup|hang-up) curl -s -X POST -H 'Content-Type: application/json' -d '{"type":"hang_up"}' http://127.0.0.1:7777/api/action; echo ;;
   ""|start) exec "$HERE/scripts/run.sh" ;;
   stop)     exec "$HERE/scripts/stop.sh" ;;
