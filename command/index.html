@@ -151,6 +151,35 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 #addForm{display:grid;gap:8px;margin-top:10px;border-top:1px solid var(--line);padding-top:10px}
 #addForm input,#addForm select{background:var(--bg);border:1px solid var(--line);padding:7px 9px;width:100%;min-width:0}
 
+/* ---------- 3D depth ----------
+   The side columns turn in toward the core like a cockpit; the orbit is a real 3D ring (see placeAgents). */
+@media (min-width:1151px){
+  .grid{perspective:1700px;perspective-origin:50% 35%}
+  .grid>.col:first-child{transform:rotateY(9deg);transform-origin:right center}
+  .grid>.col:last-child{transform:rotateY(-9deg);transform-origin:left center}
+  .grid>.col:first-child .panel{box-shadow:-18px 28px 60px rgba(0,0,0,.5),inset 1px 1px 0 rgba(255,255,255,.05),inset -1px 0 0 rgba(255,42,61,.25)}
+  .grid>.col:last-child .panel{box-shadow:18px 28px 60px rgba(0,0,0,.5),inset -1px 1px 0 rgba(255,255,255,.05),inset 1px 0 0 rgba(255,42,61,.25)}
+}
+#linksFront{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:3}
+#links{z-index:0}
+.orbit:not(.flat){cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.orbit.dragging,.orbit.dragging .agent,.orbit.dragging #core{cursor:grabbing}
+.orbit-ctl{display:flex;gap:8px;justify-content:center;align-items:center;flex-wrap:wrap;margin-top:-6px}
+.orbit-ctl .btn[aria-pressed="true"]{background:rgba(255,42,61,.16);color:var(--fg);border-color:var(--red)}
+.orbit-ctl .label{font-size:10px}
+.orbit.flat~.orbit-ctl{display:none}
+.hright{display:flex;align-items:center;gap:14px}
+#claudeBtn{display:inline-flex;align-items:center;gap:7px}
+#claudeBtn svg{width:14px;height:14px;fill:currentColor}
+
+/* quote sidebar: a new philosophical quote every time Crimson opens */
+.quote figure{margin:0}
+.quote blockquote{margin:0;font-family:var(--display);font-size:clamp(16px,1.5vw,19px);line-height:1.45;color:var(--fg);text-wrap:pretty;position:relative;padding-left:16px;border-left:2px solid var(--red)}
+.quote figcaption{margin-top:10px;font-family:var(--mono);font-size:12px;color:var(--red-soft)}
+.quote figcaption small{display:block;color:var(--dim);font-size:11px;margin-top:2px}
+.quote .pb.fresh{animation:quoteIn .7s ease-out}
+@keyframes quoteIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}
+
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #toggleAdd{display:none}
 </style>
@@ -175,12 +204,19 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
       <div class="hstat"><span class="label">Projects</span><b id="hsProj">–</b></div>
       <div class="hstat"><span class="label">Next scheduled run</span><b id="hsNext">–</b></div>
     </div>
-    <div id="clock">--:--:--</div>
+    <div class="hright">
+      <button class="btn" id="claudeBtn" type="button" title="Open the Claude app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.6 6.2L19.8 6l-4.4 4.6L22 12l-6.6 1.4 4.4 4.6-6.2-2.2L12 22l-1.6-6.2L4.2 18l4.4-4.6L2 12l6.6-1.4L4.2 6l6.2 2.2z"/></svg>Open Claude</button>
+      <div id="clock">--:--:--</div>
+    </div>
   </header>
 
   <div class="grid">
     <!-- left: rundown -->
     <div class="col">
+      <section class="panel quote" aria-label="Quote">
+        <div class="ph"><h2>Thought for today</h2><button class="btn" id="quoteNext" type="button" title="Show another quote">&#8635; Another</button></div>
+        <figure class="pb" id="quoteBody"><blockquote id="qText"></blockquote><figcaption id="qWho"></figcaption></figure>
+      </section>
       <section class="panel rundown">
         <div class="ph"><h2>Rundown</h2><span class="label" id="rdTime"></span></div>
         <div class="pb" aria-live="polite">
@@ -201,7 +237,13 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
           <canvas id="core" width="720" height="720" title="Click to wake Crimson"></canvas>
           <div class="core-state" id="coreState">DORMANT</div>
         </div>
+        <canvas id="linksFront" aria-hidden="true"></canvas>
         <div class="agents" id="agents" aria-label="Agents"></div>
+      </div>
+      <div class="orbit-ctl">
+        <button class="btn" id="orbitRev" type="button" aria-pressed="false" title="Reverse the orbit direction">&#10226; Reverse orbit</button>
+        <button class="btn" id="orbitReset" type="button" title="Put the orbit back to its normal tilt">Reset view</button>
+        <span class="label">Drag to spin &middot; drag up or down to tilt</span>
       </div>
       <section class="panel">
         <div class="voice-row">
@@ -427,47 +469,164 @@ function loop(t){
   placeAgents(dt);
 }
 
-/* ---------------- orbit: the agents float around the core ----------------
-   One tilted ring (two when there are many agents). Agents behind the core are smaller and dimmer, the ones in
-   front come forward. Hovering an agent slows the orbit so it's easy to click; the pointer tilts the whole plane a little. */
+/* ---------------- orbit: a 3D ring of agents around the core ----------------
+   The ring lies in a tilted plane and is drawn with perspective: agents on the far side are smaller, dimmer and pass
+   behind the core; the near side comes forward over it. Two gyroscope rings turn around the core for depth.
+   Drag sideways to spin the ring (it keeps some momentum), drag up or down to tilt it. "Reverse orbit" flips the
+   direction (remembered). Hovering an agent slows the orbit so it's easy to click; the pointer tilts the whole plane. */
 const TAU=Math.PI*2, STATUS_RGB={running:'61,220,151',blocked:'255,192,77',error:'255,42,61',idle:'255,107,120'};
-let orbitT=0, orbitSpeed=1, orbitHover=false, tilt={x:0,y:0,tx:0,ty:0};
+const ls={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+const TILT_DEFAULT=30, TILT_MIN=6, TILT_MAX=46, clampTilt=v=>Math.min(TILT_MAX,Math.max(TILT_MIN,v));
+let orbitT=0, orbitDir=ls.get('crimson.orbitDir')==='-1'?-1:1, orbitSpeed=orbitDir, orbitHover=false, spinVel=0,
+    elev=clampTilt(+ls.get('crimson.orbitTilt')||TILT_DEFAULT), drag=null, justDragged=false, tilt={x:0,y:0,tx:0,ty:0};
 const sizeCanvas=(c,W,H)=>{ const r=Math.min(2,devicePixelRatio||1);
   if(c.width!==Math.round(W*r)||c.height!==Math.round(H*r)){ c.width=Math.round(W*r); c.height=Math.round(H*r) }
   const x=c.getContext('2d'); x.setTransform(r,0,0,r,0,0); return x };
 function placeAgents(dt){
   const box=$('orbit'), W=box.clientWidth, flat=W<560;
   box.classList.toggle('flat',flat);
-  const H=box.clientHeight, x=sizeCanvas($('links'),W,H); x.clearRect(0,0,W,H);
+  const H=box.clientHeight, back=sizeCanvas($('links'),W,H), front=sizeCanvas($('linksFront'),W,H);
+  back.clearRect(0,0,W,H); front.clearRect(0,0,W,H);
   if(flat){ box.style.transform=''; return }
   const nodes=[...$('agents').querySelectorAll('.agent')];
-  orbitSpeed+=((orbitHover?.06:1)-orbitSpeed)*.08;
+
+  // motion: auto-spin (eases through zero when reversed), plus leftover drag momentum
+  orbitSpeed+=((drag?0:orbitDir*(orbitHover?.06:1))-orbitSpeed)*.05;
   if(!REDUCED) orbitT+=dt*orbitSpeed*.00005;          // about two minutes per lap
+  if(!drag && spinVel){ orbitT+=dt*spinVel; spinVel*=Math.pow(.996,dt); if(Math.abs(spinVel)<1e-6) spinVel=0 }
   tilt.x+=(tilt.tx-tilt.x)*.06; tilt.y+=(tilt.ty-tilt.y)*.06;
   box.style.transform=REDUCED?'':`perspective(1400px) rotateX(${tilt.y.toFixed(2)}deg) rotateY(${tilt.x.toFixed(2)}deg)`;
-  const cx=W/2, cy=H/2, rx=W*.42, ry=H*.40, two=nodes.length>10;
-  x.lineWidth=1;
-  [[1,[]],[.74,[2,7]]].forEach(([k,dash])=>{          // the orbit path, and a fainter inner ring
-    x.setLineDash(dash); x.strokeStyle=`rgba(255,42,61,${k===1?.16:.09})`;
-    x.beginPath(); x.ellipse(cx,cy,rx*k,ry*k,0,0,TAU); x.stroke() });
-  x.setLineDash([]);
+
+  // projection: X right, Y up, Z toward you. The camera looks down at the ring from `elev` degrees.
+  const e=elev*Math.PI/180, se=Math.sin(e), ce=Math.cos(e), cx=W/2, cy=H/2, R=W*.4, F=R*4;
+  const proj=(X,Y,Z)=>{ const d=Y*se+Z*ce, f=F/(F-d); return [cx+X*f, cy+(Z*se-Y*ce)*f, d, f] };
+
+  // a circle given as a point function; segments in front of the core go on the front canvas
+  const ring=(pt,alpha,width,dashed)=>{
+    const N=120, pb=new Path2D(), pf=new Path2D(); let prev=proj(...pt(0));
+    for(let i=1;i<=N;i++){ const p=proj(...pt(i/N*TAU));
+      if(!dashed||i%2){ const P=(prev[2]+p[2])>0?pf:pb; P.moveTo(prev[0],prev[1]); P.lineTo(p[0],p[1]) }
+      prev=p }
+    back.lineWidth=front.lineWidth=width;
+    back.strokeStyle=`rgba(255,42,61,${alpha*.55})`; back.stroke(pb);
+    front.strokeStyle=`rgba(255,42,61,${alpha})`; front.stroke(pf);
+  };
+  ring(a=>[Math.cos(a)*R,0,Math.sin(a)*R],.3,1.2);             // the orbit path
+  ring(a=>[Math.cos(a)*R*.74,0,Math.sin(a)*R*.74],.16,1,true);   // a fainter inner ring
+  // gyroscope rings around the core, each turning on its own axis
+  const gr=W*.235, spin=REDUCED?0:lastFrame*.00012;
+  [[.55,spin,.22],[-1.05,-spin*1.4+1.7,.16]].forEach(([al,be,alpha])=>{
+    const ca=Math.cos(al), sa=Math.sin(al), cb=Math.cos(be), sb=Math.sin(be);
+    ring(u=>{ const X=Math.cos(u)*gr, Y=Math.sin(u)*gr, X1=X*cb, Z1=-X*sb; return [X1, Y*ca-Z1*sa, Y*sa+Z1*ca] },alpha,1.4) });
+  // a soft floor glow under the core sells the depth
+  const [fx,fy]=proj(0,-W*.26,0), fg=back.createRadialGradient(fx,fy,0,fx,fy,R*.9);
+  fg.addColorStop(0,'rgba(255,42,61,.10)'); fg.addColorStop(1,'rgba(255,42,61,0)');
+  back.save(); back.translate(fx,fy); back.scale(1,Math.max(.12,se)); back.translate(-fx,-fy);
+  back.fillStyle=fg; back.beginPath(); back.arc(fx,fy,R*.9,0,TAU); back.fill(); back.restore();
+
+  const two=nodes.length>10;
   nodes.forEach((n,i)=>{
-    const ring=two&&i%2?.74:1, a=orbitT*(ring<1?-1.3:1)+i/nodes.length*TAU-Math.PI/2;
-    const px=cx+Math.cos(a)*rx*ring, py=cy+Math.sin(a)*ry*ring+Math.sin(orbitT*40+i*1.7)*3;
-    const depth=(Math.sin(a)+1)/2;                      // 0 = far side (top), 1 = near side (bottom)
-    n.style.transform=`translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%) scale(${(.8+depth*.28).toFixed(3)})`;
-    n.style.opacity=(.5+depth*.5).toFixed(2); n.style.zIndex=depth>.45?3:1;
-    const rgb=STATUS_RGB[n.dataset.status]||STATUS_RGB.idle, hot=n.classList.contains('sel');
+    const k=two&&i%2?.74:1, a=orbitT*(k<1?-1.3:1)+i/nodes.length*TAU-Math.PI/2;
+    const bob=Math.sin(orbitT*40+i*1.7)*4;
+    const [px,py,d,f]=proj(Math.cos(a)*R*k,bob,Math.sin(a)*R*k);
+    const depth=(Math.sin(a)+1)/2, inFront=d>0;               // depth: 0 = far side, 1 = near side
+    n.style.transform=`translate(${px.toFixed(1)}px,${py.toFixed(1)}px) translate(-50%,-50%) scale(${(f*.92).toFixed(3)})`;
+    n.style.opacity=(.4+depth*.6).toFixed(2); n.style.zIndex=inFront?4:1;
+    const x=inFront?front:back, rgb=STATUS_RGB[n.dataset.status]||STATUS_RGB.idle, hot=n.classList.contains('sel');
     const g=x.createLinearGradient(cx,cy,px,py); g.addColorStop(0,`rgba(${rgb},0)`); g.addColorStop(1,`rgba(${rgb},${hot?.55:.12+depth*.14})`);
     x.strokeStyle=g; x.lineWidth=hot?1.6:1; x.beginPath(); x.moveTo(cx,cy); x.lineTo(px,py); x.stroke();
     if(n.dataset.status==='running'||n.dataset.status==='error'){   // a pulse travelling out to busy or broken agents
-      const f=((lastFrame/(n.dataset.status==='error'?900:1800))+i*.37)%1;
-      x.fillStyle=`rgba(${rgb},${.8*(1-f)})`; x.beginPath(); x.arc(cx+(px-cx)*f,cy+(py-cy)*f,2.2,0,TAU); x.fill() }
+      const p=((lastFrame/(n.dataset.status==='error'?900:1800))+i*.37)%1;
+      x.fillStyle=`rgba(${rgb},${.8*(1-p)})`; x.beginPath(); x.arc(cx+(px-cx)*p,cy+(py-cy)*p,2.2,0,TAU); x.fill() }
   });
 }
 $('agents').addEventListener('pointerover',e=>{ orbitHover=!!e.target.closest('.agent') });
 $('agents').addEventListener('pointerleave',()=>{ orbitHover=false });
-addEventListener('pointermove',e=>{ tilt.tx=(e.clientX/innerWidth-.5)*7; tilt.ty=-(e.clientY/innerHeight-.5)*5 });
+
+// dragging: a press only becomes a drag after it moves 5px, so plain clicks on agents and the core still work
+const orbitBox=$('orbit');
+orbitBox.addEventListener('pointerdown',e=>{
+  if(orbitBox.classList.contains('flat')||e.button!==0) return;
+  drag={id:e.pointerId,x0:e.clientX,y0:e.clientY,x:e.clientX,y:e.clientY,t:performance.now(),moved:false};
+});
+addEventListener('pointermove',e=>{
+  tilt.tx=(e.clientX/innerWidth-.5)*7; tilt.ty=-(e.clientY/innerHeight-.5)*5;
+  if(!drag||e.pointerId!==drag.id) return;
+  if(!drag.moved){ if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<5) return;
+    drag.moved=true; spinVel=0; orbitBox.classList.add('dragging'); try{orbitBox.setPointerCapture(e.pointerId)}catch(_){} }
+  const now=performance.now(), ms=Math.max(1,now-drag.t), da=-(e.clientX-drag.x)/(orbitBox.clientWidth*.4);
+  orbitT+=da; spinVel=Math.max(-.008,Math.min(.008,spinVel*.5+da/ms*.5));
+  elev=clampTilt(elev+(e.clientY-drag.y)*.22);
+  drag.x=e.clientX; drag.y=e.clientY; drag.t=now;
+});
+function endDrag(e){
+  if(!drag||(e&&e.pointerId!==drag.id)) return;
+  if(drag.moved){ justDragged=true; setTimeout(()=>{justDragged=false},0); ls.set('crimson.orbitTilt',elev.toFixed(1));
+    if(performance.now()-drag.t>90) spinVel=0 }             // held still before letting go: no fling
+  orbitBox.classList.remove('dragging'); drag=null;
+}
+addEventListener('pointerup',endDrag); addEventListener('pointercancel',endDrag);
+orbitBox.addEventListener('click',e=>{ if(justDragged){ e.stopPropagation(); e.preventDefault() } },true);
+
+function showOrbitDir(){ $('orbitRev').setAttribute('aria-pressed',orbitDir<0?'true':'false') }
+$('orbitRev').onclick=()=>{ orbitDir*=-1; spinVel=0; ls.set('crimson.orbitDir',String(orbitDir)); showOrbitDir() };
+$('orbitReset').onclick=()=>{ elev=TILT_DEFAULT; spinVel=0; ls.set('crimson.orbitTilt',String(TILT_DEFAULT)) };
+showOrbitDir();
+
+/* ---------------- Open Claude: the Claude desktop app, or claude.ai if the app isn't there ---------------- */
+$('claudeBtn').onclick=async()=>{ const d=await postAction({type:'open_app',app:'Claude'});
+  if(!d||!d.ok) postAction({type:'open_url',url:'https://claude.ai/new'}) };
+
+/* ---------------- quote sidebar: a different philosophical quote each time Crimson opens ---------------- */
+const QUOTES=[
+  ['The unexamined life is not worth living.','Socrates','in Plato’s Apology'],
+  ['Philosophy begins in wonder.','Plato','Theaetetus'],
+  ['Waste no more time arguing about what a good man should be. Be one.','Marcus Aurelius','Meditations'],
+  ['The impediment to action advances action. What stands in the way becomes the way.','Marcus Aurelius','Meditations'],
+  ['We suffer more often in imagination than in reality.','Seneca','Letters to Lucilius'],
+  ['It is not that we have a short time to live, but that we waste a lot of it.','Seneca','On the Shortness of Life'],
+  ['Men are disturbed not by things, but by the views which they take of things.','Epictetus','Enchiridion'],
+  ['First say to yourself what you would be; and then do what you have to do.','Epictetus','Discourses'],
+  ['No man ever steps in the same river twice.','Heraclitus',''],
+  ['A journey of a thousand miles begins with a single step.','Lao Tzu','Tao Te Ching'],
+  ['Knowing others is intelligence; knowing yourself is true wisdom.','Lao Tzu','Tao Te Ching'],
+  ['Real knowledge is to know the extent of one’s ignorance.','Confucius','Analects'],
+  ['I think, therefore I am.','René Descartes','Discourse on the Method'],
+  ['The heart has its reasons which reason knows nothing of.','Blaise Pascal','Pensées'],
+  ['All of humanity’s problems stem from man’s inability to sit quietly in a room alone.','Blaise Pascal','Pensées'],
+  ['All things excellent are as difficult as they are rare.','Baruch Spinoza','Ethics'],
+  ['Knowledge is power.','Francis Bacon',''],
+  ['Man is born free, and everywhere he is in chains.','Jean-Jacques Rousseau','The Social Contract'],
+  ['Doubt is not a pleasant condition, but certainty is absurd.','Voltaire',''],
+  ['Act only according to that maxim whereby you can at the same time will that it should become a universal law.','Immanuel Kant','Groundwork of the Metaphysics of Morals'],
+  ['Life can only be understood backwards; but it must be lived forwards.','Søren Kierkegaard','Journals'],
+  ['He who has a why to live can bear almost any how.','Friedrich Nietzsche','Twilight of the Idols'],
+  ['What does not kill me makes me stronger.','Friedrich Nietzsche','Twilight of the Idols'],
+  ['It is better to be Socrates dissatisfied than a fool satisfied.','John Stuart Mill','Utilitarianism'],
+  ['Nothing can bring you peace but yourself.','Ralph Waldo Emerson','Self-Reliance'],
+  ['Our life is frittered away by detail. Simplify, simplify.','Henry David Thoreau','Walden'],
+  ['The limits of my language mean the limits of my world.','Ludwig Wittgenstein','Tractatus Logico-Philosophicus'],
+  ['Man is condemned to be free.','Jean-Paul Sartre','Existentialism Is a Humanism'],
+  ['One must imagine Sisyphus happy.','Albert Camus','The Myth of Sisyphus'],
+  ['In the depth of winter, I finally learned that within me there lay an invincible summer.','Albert Camus','Return to Tipasa'],
+  ['One is not born, but rather becomes, a woman.','Simone de Beauvoir','The Second Sex'],
+  ['The sad truth is that most evil is done by people who never make up their minds to be good or evil.','Hannah Arendt','The Life of the Mind'],
+  ['Nothing in life is to be feared, it is only to be understood.','Marie Curie',''],
+  ['Imagination is more important than knowledge.','Albert Einstein',''],
+  ['The owl of Minerva spreads its wings only with the falling of the dusk.','G. W. F. Hegel','Philosophy of Right'],
+];
+function showQuote(){
+  const last=+ls.get('crimson.quote'); let i;
+  do{ i=Math.floor(Math.random()*QUOTES.length) }while(QUOTES.length>1 && i===last);
+  ls.set('crimson.quote',String(i));
+  const [text,who,src]=QUOTES[i], body=$('quoteBody');
+  $('qText').textContent=`“${text}”`;
+  $('qWho').textContent='— '+who;
+  if(src){ const s=document.createElement('small'); s.textContent=src; $('qWho').appendChild(s) }
+  body.classList.remove('fresh'); void body.offsetWidth; body.classList.add('fresh');
+}
+$('quoteNext').onclick=showQuote;
+showQuote();
 
 /* ---------------- starfield: slow drift toward you, with a little parallax from the pointer ---------------- */
 const STARS=Array.from({length:220},()=>({x:Math.random()*2-1,y:Math.random()*2-1,z:Math.random()*.95+.05,red:Math.random()<.18}));
