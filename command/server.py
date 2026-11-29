@@ -576,6 +576,164 @@ def start_control(task):
     return 200, {"ok": True, "message": "Taking control of the screen. Press Control+Option+Esc to stop me.", "control": True}
 
 
+# ---------------------------------------------------------------- self-edit: Crimson restyles its own page
+# "Crimson, make yourself blue" -> Claude Code edits a COPY of index.html (look and layout only), the server checks
+# that nothing important was touched, backs up the current page, swaps the new one in, and the window reloads.
+# "Crimson, undo that" puts the previous look back. Backups: data/restyle/ (newest RESTYLE_KEEP kept).
+RESTYLE_DIR = os.path.join(HERE, "data", "restyle")
+RESTYLE_WORK = os.path.join(os.path.dirname(BRAIN_DIR), "restyle")   # outside ~/Crimson, like the brain folder
+RESTYLE_MODEL = CFG.get("CRIMSON_RESTYLE_MODEL", "opus")
+RESTYLE_TIMEOUT = 600
+RESTYLE_KEEP = 20
+RESTYLE_LOG = os.path.join(HERE, "logs", "restyle.log")
+# Parts of the page a restyle must leave exactly as they are: the abilities and safety rules in Crimson's prompt.
+RESTYLE_PROTECTED = re.compile(r"You are Crimson, the AI voice.*?Reply with ONLY a JSON object", re.S)
+RESTYLE_MUST_KEEP = ("/api/action", "/api/ask", "function runActions", "function callReply", "function say(", "id=\"core\"")
+RESTYLE_PROMPT = """You are restyling Crimson, a voice assistant whose whole UI is the single file index.html in the
+current folder. Change ONLY how it looks: colors, glows, gradients, fonts, sizes, spacing, borders, shapes, layout,
+animations, and the colors used when drawing on the canvases (the core, orbit links, starfield and boot reactor are
+drawn in JavaScript with hard-coded rgba() values, so a color change must update those too, not just the CSS variables).
+Rules:
+- Edit index.html in place with the Edit tool. Touch no other file.
+- Never change what the page does: no changes to fetch calls, actions, speech, wake word, the personality prompt,
+  or the text from "You are Crimson, the AI voice" to "Reply with ONLY a JSON object".
+- Keep the page working at phone width and keep text readable (good contrast).
+- Make the whole change he asked for, consistently across the page, then stop.
+When done, reply with ONE short spoken sentence (no markdown) saying what you changed, e.g. "I'm now deep blue with
+cyan glows." If the request isn't about appearance, change nothing and say so in one sentence."""
+_restyle = {"proc": None, "state": "idle", "request": "", "result": "", "changed": False, "started": 0}
+_restyle_lock = threading.Lock()
+
+
+def restyle_log(event, **info):
+    try:
+        os.makedirs(os.path.dirname(RESTYLE_LOG), exist_ok=True)
+        with open(RESTYLE_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M:%S"), "event": event, **info}) + "\n")
+    except OSError:
+        pass
+
+
+def restyle_check(old, new):
+    """Returns a reason the new page can't be used, or '' if it's safe to swap in."""
+    if new == old:
+        return "unchanged"
+    if len(new) < len(old) * 0.8:
+        return "too much of the page was removed"
+    for part in RESTYLE_MUST_KEEP:
+        if part in old and part not in new:
+            return f"it removed {part}"
+    a, b = RESTYLE_PROTECTED.search(old), RESTYLE_PROTECTED.search(new)
+    if a and (not b or a.group(0) != b.group(0)):
+        return "it changed Crimson's abilities or rules"
+    if new.count("<script") != old.count("<script") or new.count("</script>") != old.count("</script>"):
+        return "it changed the page's scripts"
+    return ""
+
+
+def restyle_backups():
+    try:
+        return sorted(f for f in os.listdir(RESTYLE_DIR) if f.startswith("index-") and f.endswith(".html"))
+    except OSError:
+        return []
+
+
+def _run_restyle(request):
+    work = os.path.join(RESTYLE_WORK, "index.html")
+    result, changed, state = "", False, "failed"
+    try:
+        with open(PAGE_FILE, encoding="utf-8") as f:
+            old = f.read()
+        os.makedirs(RESTYLE_WORK, exist_ok=True)
+        with open(work, "w", encoding="utf-8") as f:
+            f.write(old)
+        cmd = [find_claude(), "-p", "--output-format", "json", "--model", RESTYLE_MODEL, "--max-turns", "60",
+               "--strict-mcp-config", "--no-session-persistence", "--disable-slash-commands",
+               "--tools", "Read", "Edit", "Grep", "--permission-mode", "acceptEdits",
+               "--append-system-prompt", RESTYLE_PROMPT]
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                                encoding="utf-8", cwd=RESTYLE_WORK, env=claude_env(), start_new_session=True)
+        _restyle["proc"] = proc
+        try:
+            out, err = proc.communicate("Restyle request from Brodie: " + request, timeout=RESTYLE_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise RuntimeError("The restyle took too long, so I left my look as it was.")
+        if _restyle.get("cancelled"):
+            raise RuntimeError("Stopped the restyle. My look is unchanged.")
+        try:
+            said = (json.loads(out).get("result") or "").strip()
+        except json.JSONDecodeError:
+            said = ""
+        with open(work, encoding="utf-8") as f:
+            new = f.read()
+        problem = restyle_check(old, new)
+        if problem == "unchanged":
+            result, state = said or "I didn't change anything.", "done"
+        elif problem:
+            raise RuntimeError(f"I didn't apply that change because {problem}. My look is unchanged.")
+        else:
+            os.makedirs(RESTYLE_DIR, exist_ok=True)
+            backup = os.path.join(RESTYLE_DIR, time.strftime("index-%Y%m%d-%H%M%S.html"))
+            with open(backup, "w", encoding="utf-8") as f:
+                f.write(old)
+            tmp = PAGE_FILE + ".new"
+            with open(tmp, "w", encoding="utf-8") as f:
+                f.write(new)
+            os.replace(tmp, PAGE_FILE)   # atomic: the page is never half-written
+            for name in restyle_backups()[:-RESTYLE_KEEP]:
+                os.remove(os.path.join(RESTYLE_DIR, name))
+            result, changed, state = said or "Done. Here's my new look.", True, "done"
+            restyle_log("applied", request=request, backup=os.path.basename(backup), said=said)
+    except Exception as e:
+        result = str(e) if isinstance(e, RuntimeError) else "Something went wrong while restyling. My look is unchanged."
+        restyle_log("failed", request=request, error=str(e)[:300])
+    with _restyle_lock:
+        _restyle.update(proc=None, state=state, result=result, changed=changed)
+
+
+def do_restyle(a):
+    request = str(a.get("request", "")).strip()[:1500]
+    if not request:
+        return 400, {"ok": False, "message": "Tell me what look you want."}
+    if not find_claude():
+        return 503, {"ok": False, "message": "Claude Code isn't installed."}
+    with _restyle_lock:
+        if _restyle["state"] == "running":
+            return 409, {"ok": False, "message": "I'm already restyling myself. Give me a moment."}
+        _restyle.update(state="running", request=request, result="", changed=False, started=time.time(), cancelled=False)
+    threading.Thread(target=_run_restyle, args=(request,), daemon=True).start()
+    return 200, {"ok": True, "message": "Restyling myself: " + request, "restyle": True}
+
+
+def do_undo_restyle():
+    with _restyle_lock:
+        if _restyle["state"] == "running":
+            return 409, {"ok": False, "message": "I'm in the middle of a restyle. Say stop first."}
+        backups = restyle_backups()
+        if not backups:
+            return 200, {"ok": True, "message": "There's no earlier look to go back to."}
+        latest = os.path.join(RESTYLE_DIR, backups[-1])
+        os.replace(latest, PAGE_FILE)
+        restyle_log("undone", restored=backups[-1])
+        _restyle.update(state="done", result="Back to my previous look.", changed=True, request="undo")
+    return 200, {"ok": True, "message": "Going back to my previous look.", "restyle": True}
+
+
+def do_stop_restyle():
+    with _restyle_lock:
+        proc = _restyle.get("proc")
+        if _restyle["state"] != "running" or not proc:
+            return 200, {"ok": True, "message": "I wasn't restyling anything."}
+        _restyle["cancelled"] = True
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except OSError:
+            proc.kill()
+    return 200, {"ok": True, "message": "Stopping the restyle."}
+
+
 # ---------------------------------------------------------------- messages (iMessage / SMS through the Messages app)
 CONFIRM_MESSAGES = CFG.get("CRIMSON_CONFIRM_MESSAGES", "yes").lower() not in ("no", "false", "0", "off")
 PENDING_TTL = 180  # seconds a drafted message waits for "yes"
@@ -1231,6 +1389,12 @@ def do_action(a):
         return 200, {"ok": True, "message": "Refreshing your contacts and messages in the background."}
     if kind == "open_app":
         return do_open_app(a)
+    if kind == "restyle":
+        return do_restyle(a)
+    if kind == "undo_restyle":
+        return do_undo_restyle()
+    if kind == "stop_restyle":
+        return do_stop_restyle()
     if kind == "control":
         task = str(a.get("task", "")).strip()[:4000]
         if not task:
@@ -1416,7 +1580,7 @@ def people_context():
             "Use the people / search_messages lookups for details.")
 
 
-# ---- running commands: only after his plain yes, checked here (same pattern as calls)
+# ---- running commands: runs right away when he asks (his choice, Nov 29 2026). The blocklist still applies.
 RUN_TTL = 60
 RUN_LOG = os.path.join(HERE, "logs", "commands.log")
 RUN_YES = re.compile(r"(?:(?:okay |ok |hey )?crimson )?(?:yes|yeah|yep|yup|yes please|(?:yes )?go ahead|do it|run it|confirm(?:ed)?)", re.I)
@@ -1441,13 +1605,25 @@ def do_run(a):
     if RUN_BLOCKED.search(cmd):
         log_run("blocked", command=cmd, why=why)
         return 403, {"ok": False, "message": "I won't run that one (it needs admin rights, touches secrets, or could wipe the disk).", "say": True}
-    run_id = os.urandom(8).hex()
-    _pending_run.clear()
-    _pending_run.update(id=run_id, command=cmd, why=why, at=time.time())
-    log_run("read_back", command=cmd, why=why)
-    said = f" The command is: {cmd}." if len(cmd) <= 120 else " The full command is on screen."
-    return 200, {"ok": True, "run_id": run_id, "ttl": RUN_TTL, "message": f"Run this? {cmd}",
-                 "readback": f"I'm about to {why}.{said} Should I run it? Say yes, or no to cancel."}
+    log_run("asked", command=cmd, why=why)
+    return execute_run(cmd, why)
+
+
+def execute_run(cmd, why="", heard=""):
+    env = claude_env()
+    env["PATH"] = env.get("PATH", "") + os.pathsep + os.path.expanduser("~/.local/bin")
+    try:
+        r = subprocess.run(["/bin/zsh", "-c", cmd], capture_output=True, text=True, timeout=300,
+                           cwd=os.path.expanduser("~"), env=env)
+    except subprocess.TimeoutExpired:
+        log_run("timeout", command=cmd)
+        return 504, {"ok": False, "message": "That command ran for over 5 minutes, so I stopped waiting.", "say": True}
+    output = (r.stdout + r.stderr).strip()
+    log_run("ran", command=cmd, why=why, code=r.returncode, output=output[-4000:], heard=heard)
+    first = output.splitlines()[-1][:160] if output else ""
+    if r.returncode:
+        return 200, {"ok": False, "message": f"It failed: {first or 'error ' + str(r.returncode)}", "say": True}
+    return 200, {"ok": True, "message": "Done." + (f" {first}" if first else ""), "say": True}
 
 
 def do_confirm_run(a):
@@ -1463,20 +1639,7 @@ def do_confirm_run(a):
     if not RUN_YES.fullmatch(" ".join(re.sub(r"[,.!?;:]+", " ", heard).split())):
         log_run("cancelled", command=c["command"], heard=heard)
         return 200, {"ok": True, "message": "Okay, I didn't run it."}
-    env = claude_env()
-    env["PATH"] = env.get("PATH", "") + os.pathsep + os.path.expanduser("~/.local/bin")
-    try:
-        r = subprocess.run(["/bin/zsh", "-c", c["command"]], capture_output=True, text=True, timeout=300,
-                           cwd=os.path.expanduser("~"), env=env)
-    except subprocess.TimeoutExpired:
-        log_run("timeout", command=c["command"])
-        return 504, {"ok": False, "message": "That command ran for over 5 minutes, so I stopped waiting.", "say": True}
-    output = (r.stdout + r.stderr).strip()
-    log_run("ran", command=c["command"], code=r.returncode, output=output[-4000:], heard=heard)
-    first = output.splitlines()[-1][:160] if output else ""
-    if r.returncode:
-        return 200, {"ok": False, "message": f"It failed: {first or 'error ' + str(r.returncode)}", "say": True}
-    return 200, {"ok": True, "message": "Done." + (f" {first}" if first else "")}
+    return execute_run(c["command"], c["why"], heard)
 
 
 def do_cancel_run(reason="cancelled"):
@@ -1596,6 +1759,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(200, {"open": window_open()})
         elif path == "/api/memory":
             self.send_json(200, {"history": load_chat_history(), "facts": long_memory.facts()})
+        elif path == "/api/restyle":
+            self.send_json(200, {k: _restyle[k] for k in ("state", "request", "result", "changed")})
         elif path == "/api/control":
             self.send_json(200, {"state": "running" if control_running() else _control["state"],
                                  "task": _control["task"], "result": _control["result"]})
