@@ -28,3 +28,6 @@ notes/
 data/command_history.json
 data/people.json
 data/people.tmp
+
+# Reels bot state (queue, stats, Instagram token)
+data/reels/

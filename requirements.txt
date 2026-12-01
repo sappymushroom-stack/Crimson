@@ -13,3 +13,7 @@ numpy>=1.26
 fastapi>=0.115
 uvicorn[standard]>=0.30
 pillow>=10   # only for scripts/make_icon.py
+
+# Reels bot (crimson/reels/)
+osxphotos>=0.70   # reads the Photos library
+imageio-ffmpeg>=0.5   # bundled ffmpeg for editing

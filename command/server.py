@@ -1358,6 +1358,41 @@ def ar_resume():
         ar_start()
 
 
+def do_reels(kind, a):
+    """The Instagram Reels bot (crimson/reels/). Posting needs his OK unless he turned auto posting on."""
+    from crimson.reels import graph as ig, store as reels_store
+    if kind == "reel_make":
+        started = reels_bot.make_in_background()
+        return 200, {"ok": True, "message": "Making a reel. I'll ping you when it's ready." if started else "Already making one."}
+    if kind == "reel_show":
+        item = reels_bot.show()
+        if not item:
+            return 200, {"ok": True, "message": "No reel is waiting right now."}
+        return 200, {"ok": True, "message": f"Here's '{item['title']}'. Caption: {item['caption'].split(chr(10))[0]}"}
+    if kind == "reel_approve":
+        if a.get("now") and not ig.ready():
+            return 400, {"ok": False, "message": "Instagram isn't connected yet, so I can't post. The setup steps are in crimson/reels/SETUP.md."}
+        item = reels_bot.approve(now=bool(a.get("now")))
+        if not item:
+            return 200, {"ok": True, "message": "No reel is waiting for your OK."}
+        return 200, {"ok": True, "message": f"Posting '{item['title']}' now." if a.get("now") else f"'{item['title']}' goes up at the next posting time."}
+    if kind == "reel_reject":
+        item = reels_bot.reject(remake=True)
+        return 200, {"ok": True, "message": f"Scrapped '{item['title']}'. Making another." if item else "No reel is waiting."}
+    if kind == "reels_auto":
+        on = bool(a.get("on"))
+        reels_store.set_setting(auto=on)
+        return 200, {"ok": True, "message": "Auto posting is on. I'll post without asking." if on else "Auto posting is off. I'll ask before each post."}
+    if kind in ("reels_pause", "reels_resume"):
+        reels_store.set_setting(enabled=kind == "reels_resume")
+        return 200, {"ok": True, "message": "Reels bot paused." if kind == "reels_pause" else "Reels bot is back on."}
+    if kind == "reels_sync":
+        from crimson.reels import insights as reels_insights
+        threading.Thread(target=lambda: reels_bot._quiet(reels_insights.sync), daemon=True).start()
+        return 200, {"ok": True, "message": "Re-reading your Instagram stats."}
+    return 400, {"ok": False, "message": "Unknown reels action."}
+
+
 def do_action(a):
     kind = a.get("type")
     if kind == "autoreply_on":
@@ -1389,6 +1424,8 @@ def do_action(a):
         return 200, {"ok": True, "message": "Refreshing your contacts and messages in the background."}
     if kind == "open_app":
         return do_open_app(a)
+    if str(kind).startswith("reel") and kind not in LOOKUPS:
+        return do_reels(kind, a)
     if kind == "restyle":
         return do_restyle(a)
     if kind == "undo_restyle":
@@ -1465,6 +1502,7 @@ from crimson.skills import notes as notes_skill    # noqa: E402
 from crimson.skills import weather as weather_skill  # noqa: E402
 
 from crimson import people as people_db           # noqa: E402
+from crimson.reels import bot as reels_bot        # noqa: E402  (Instagram Reels bot, crimson/reels/)
 
 CHAT_HISTORY_FILE = os.path.join(HERE, "data", "command_history.json")
 
@@ -1515,6 +1553,7 @@ LOOKUPS = {
     "search_messages": lambda a: people_db.search_messages(str(a.get("words") or "")),
     "read_file": read_file,
     "find_files": find_files,
+    "reels_status": lambda a: reels_bot.status(),
 }
 
 
@@ -1870,6 +1909,7 @@ def main():
     except Exception as e:
         print(f"Auto-reply didn't resume: {e}")
     threading.Thread(target=sync_daily, daemon=True).start()  # daily Contacts + Messages refresh
+    threading.Thread(target=reels_bot.run_forever, daemon=True).start()  # Instagram Reels bot schedule
     if BRAIN == "claude-code":
         with _warm_lock:
             warm_session()  # start warming Claude Code right away, before the first question
