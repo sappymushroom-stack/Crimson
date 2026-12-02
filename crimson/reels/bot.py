@@ -1,5 +1,8 @@
 """The Reels bot: make_reel() -> queue -> (your OK, or auto) -> publish() at your best hours.
 
+Manual mode (automatic while Instagram isn't connected): instead of publishing, send_to_phone() puts the
+reel in the Photos album "Crimson Reels" with its caption, so he posts it from the Instagram app in seconds.
+
 tick() is called every few minutes by the Crimson server. It:
   - renews the Instagram token every 20 days and re-reads your stats once a day
   - keeps one reel ready ahead (made in the background)
@@ -140,6 +143,30 @@ def publish(item_id):
         _busy["posting"] = False
 
 
+def manual():
+    """True while Instagram isn't connected: reels go to his phone instead of being published."""
+    return not graph.ready()
+
+
+def send_to_phone(item_id, reason="approved"):
+    item = next((i for i in store.queue() if i["id"] == item_id), None)
+    if not item or item["status"] not in ("ready", "approved"):
+        return None
+    store.update(item_id, status="sending")  # so the scheduler never sends the same reel twice
+    try:
+        puid = library.send_to_phone(item["file"], item["caption"])
+    except Exception as e:
+        store.update(item_id, status="approved")  # the scheduler tries again at the next posting hour
+        store.log("phone_failed", id=item_id, error=str(e)[:300])
+        subprocess.Popen(["open", "-R", item["file"]])  # show it in Finder so he can AirDrop it instead
+        notify(f"Couldn't add it to Photos, so I opened it in Finder. {str(e)[:80]}")
+        raise
+    store.update(item_id, status="sent_to_phone", photos_uuid=puid, posted_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    store.log("sent_to_phone", id=item_id, reason=reason)
+    notify(f"'{item['title']}' is in your Crimson Reels album with its caption. Time to post it.")
+    return item
+
+
 def publish_in_background(item_id):
     threading.Thread(target=lambda: _quiet(publish, item_id), daemon=True).start()
 
@@ -164,13 +191,18 @@ def show():
     return item
 
 
-def approve(now=False):
+def approve(now=False, wait=False):
     item = waiting()
     if not item:
         return None
     store.update(item["id"], status="approved", approved_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
     store.log("approved", id=item["id"], now=now)
-    if now:
+    if manual():  # not connected: it goes to his phone right away, whatever the time
+        if wait:
+            send_to_phone(item["id"])
+        else:
+            threading.Thread(target=lambda: _quiet(send_to_phone, item["id"]), daemon=True).start()
+    elif now:
         publish_in_background(item["id"])
     return item
 
@@ -189,7 +221,8 @@ def reject(remake=True):
 # ---------------------------------------------------------------- the schedule
 def _today_posts():
     today = time.strftime("%Y-%m-%d")
-    return [i for i in store.queue() if i["status"] == "posted" and i.get("posted_at", "").startswith(today)]
+    return [i for i in store.queue() if i["status"] in ("posted", "sent_to_phone")
+            and i.get("posted_at", "").startswith(today)]
 
 
 def _last_post_age_h():
@@ -226,8 +259,11 @@ def tick():
         make_in_background(announce=True)
 
     due = sum(1 for h in hours() if datetime.now().hour >= h)
-    if graph.ready() and len(_today_posts()) < min(due, s["per_day"]) and _last_post_age_h() >= s["min_gap_hours"]:
+    if len(_today_posts()) < min(due, s["per_day"]) and _last_post_age_h() >= s["min_gap_hours"]:
         nxt = approved[0] if approved else (ready[0] if s["auto"] and ready else None)
+        if nxt and manual():  # auto mode without Instagram: send it to his phone at the posting hour
+            threading.Thread(target=lambda: _quiet(send_to_phone, nxt["id"], "posting time"), daemon=True).start()
+            return f"sent {nxt['id']} to phone"
         if nxt and not _busy["posting"]:
             publish_in_background(nxt["id"])
             return f"posting {nxt['id']}"
@@ -249,14 +285,15 @@ def run_forever(every=300):
 def status():
     s = store.settings()
     q = store.queue()
-    posted = [i for i in q if i["status"] == "posted"]
+    posted = [i for i in q if i["status"] in ("posted", "sent_to_phone")]
     ready, approved = waiting(), [i for i in q if i["status"] == "approved"]
     prof = store.read(store.PROFILE, {})
     parts = [
         "Reels bot is " + ("paused" if not s["enabled"] else "on") + ", "
         + ("posting on its own" if s["auto"] else "asking before each post") + f", {s['per_day']} a day at "
         + ", ".join(f"{h % 12 or 12}{'am' if h < 12 else 'pm'}" for h in hours()) + ".",
-        "Instagram connected." if graph.ready() else "Instagram NOT connected yet (needs IG_ACCESS_TOKEN in .env).",
+        "Instagram connected." if graph.ready() else ("Instagram isn't connected yet (Meta's security hold), so it's in "
+        "MANUAL MODE: approved reels go to the 'Crimson Reels' album in Photos with the caption, for him to post from his phone."),
         f"Posted today: {len(_today_posts())}. Posted in total: {len(posted)}.",
     ]
     if ready:

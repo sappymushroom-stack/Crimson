@@ -4,7 +4,8 @@
   sync           re-read your Instagram posts and stats now
   make           make one reel now (takes a few minutes)
   show           open the waiting reel in QuickTime
-  approve        OK the waiting reel (posts at the next posting hour); add --now to post right away
+  approve        OK the waiting reel (posts at the next posting hour); add --now to post right away.
+                 Without Instagram connected (manual mode) it goes to the Crimson Reels album in Photos.
   reject         turn it down and make another
   auto on|off    post on its own / ask first
   pause|resume   stop or restart the whole bot
@@ -13,7 +14,7 @@
 """
 import sys
 
-from . import bot, graph, insights, store
+from . import bot, insights, store
 
 
 def main(args):
@@ -30,8 +31,11 @@ def main(args):
         print(f"Opened '{item['title']}'.\n\n{item['caption']}" if item else "Nothing waiting.")
     elif cmd == "approve":
         now = "--now" in args
-        if now and not graph.ready():
-            sys.exit("Instagram isn't connected yet: see crimson/reels/SETUP.md")
+        if bot.manual():
+            item = bot.approve(wait=True)
+            print(f"'{item['title']}' is in the Crimson Reels album in Photos, caption included (and on the clipboard)."
+                  if item else "Nothing waiting.")
+            return
         item = bot.approve(now=False)
         if not item:
             sys.exit("Nothing waiting.")

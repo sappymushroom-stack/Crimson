@@ -1370,11 +1370,11 @@ def do_reels(kind, a):
             return 200, {"ok": True, "message": "No reel is waiting right now."}
         return 200, {"ok": True, "message": f"Here's '{item['title']}'. Caption: {item['caption'].split(chr(10))[0]}"}
     if kind == "reel_approve":
-        if a.get("now") and not ig.ready():
-            return 400, {"ok": False, "message": "Instagram isn't connected yet, so I can't post. The setup steps are in crimson/reels/SETUP.md."}
         item = reels_bot.approve(now=bool(a.get("now")))
         if not item:
             return 200, {"ok": True, "message": "No reel is waiting for your OK."}
+        if not ig.ready():  # manual mode: it goes to his phone
+            return 200, {"ok": True, "message": f"Sending '{item['title']}' to your Crimson Reels album with the caption. Post it from your phone."}
         return 200, {"ok": True, "message": f"Posting '{item['title']}' now." if a.get("now") else f"'{item['title']}' goes up at the next posting time."}
     if kind == "reel_reject":
         item = reels_bot.reject(remake=True)

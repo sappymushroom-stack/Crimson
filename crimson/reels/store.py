@@ -90,7 +90,9 @@ def set_setting(**changes):
 
 def used_uuids():
     """Photos videos already made into a reel (posted, waiting, or turned down): never offered again."""
-    return {item["uuid"] for item in queue() if item.get("uuid")}
+    q = queue()
+    # photos_uuid: the finished reel itself, once manual mode put it in the Photos library
+    return {item["uuid"] for item in q if item.get("uuid")} | {i["photos_uuid"] for i in q if i.get("photos_uuid")}
 
 
 def update(item_id, **changes):

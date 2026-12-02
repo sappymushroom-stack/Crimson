@@ -23,7 +23,7 @@ def candidates(n=16, recent_days=365):
     for v in db.photos(images=False, movies=True):
         dur = (v.exif_info.duration if v.exif_info else 0) or 0
         if (v.uuid in used or v.hidden or v.screen_recording or getattr(v, "shared", False)
-                or not MIN_S <= dur <= MAX_S or not v.path_derivatives):
+                or not MIN_S <= dur <= MAX_S or not v.path_derivatives or ALBUM in v.albums):
             continue
         age_days = (now - v.date.timestamp()) / 86400
         if age_days > recent_days:
@@ -59,6 +59,37 @@ def export(uuid):
         last = r.stderr.strip()
         time.sleep(5)
     raise RuntimeError(f"Photos couldn't export the video: {last[:200]}")
+
+
+ALBUM = "Crimson Reels"
+
+TO_PHONE = '''on run argv
+    set f to POSIX file (item 1 of argv)
+    with timeout of 600 seconds
+        tell application "Photos"
+            if not (exists album "%s") then make new album named "%s"
+            set added to import {f} into album "%s" skip check duplicates true
+            set description of item 1 of added to (item 2 of argv)
+            return id of item 1 of added
+        end tell
+    end timeout
+end run''' % (ALBUM, ALBUM, ALBUM)
+
+
+def send_to_phone(path, caption):
+    """Manual mode: put the finished reel in the 'Crimson Reels' album (iCloud syncs it to the iPhone),
+    with the caption in its Photos caption field, and copy the caption to the clipboard
+    (Universal Clipboard pastes it on the phone too). Returns the new Photos item's uuid."""
+    subprocess.run(["pbcopy"], input=caption, text=True, timeout=10)
+    last = ""
+    for _ in range(3):  # Photos sometimes answers -609 while it is still starting up
+        r = subprocess.run(["osascript", "-e", TO_PHONE, str(path), caption], capture_output=True, text=True,
+                           timeout=660)
+        if r.returncode == 0:
+            return r.stdout.strip().split("/")[0]
+        last = r.stderr.strip()
+        time.sleep(5)
+    raise RuntimeError(f"Photos couldn't import the reel: {last[:200]}")
 
 
 def cleanup(keep_days=3):
