@@ -1393,6 +1393,46 @@ def do_reels(kind, a):
     return 400, {"ok": False, "message": "Unknown reels action."}
 
 
+def do_clips(kind, a):
+    """The YouTube clipper bot (crimson/clipper/). Posting needs his OK unless he turned auto posting on."""
+    from crimson.clipper import learn as clip_learn, scout as clip_scout, store as clip_store
+    want = a.get("kind") if a.get("kind") in ("short", "long") else None
+    if kind == "clip_make":
+        if a.get("long"):
+            started = clips_bot.in_background(clips_bot.make_long)
+            return 200, {"ok": True, "message": "Building this week's long video. I'll ping you." if started else "Already working on one."}
+        who = str(a.get("streamer") or "").strip() or None
+        started = clips_bot.in_background(clips_bot.make_shorts, who)
+        return 200, {"ok": True, "message": "Going through a fresh stream for clips. I'll ping you when they're ready." if started else "Already working on one."}
+    if kind == "clip_show":
+        item = clips_bot.show(want)
+        if not item:
+            return 200, {"ok": True, "message": "No clip is waiting right now."}
+        return 200, {"ok": True, "message": f"Here's '{item['title']}', {item['seconds']:.0f} seconds. {item.get('why', '')}"}
+    if kind == "clip_approve":
+        item = clips_bot.approve(now=bool(a.get("now")), kind=want)
+        if not item:
+            return 200, {"ok": True, "message": "Nothing is waiting for your OK."}
+        return 200, {"ok": True, "message": f"Posting '{item['title']}' now." if a.get("now") else f"'{item['title']}' goes out at the next posting time."}
+    if kind == "clip_reject":
+        item = clips_bot.reject(want)
+        return 200, {"ok": True, "message": f"Scrapped '{item['title']}'." if item else "Nothing is waiting."}
+    if kind == "clips_auto":
+        on = bool(a.get("on"))
+        clip_store.set_setting(auto=on)
+        return 200, {"ok": True, "message": "Clips will post without asking." if on else "I'll ask before each clip goes up."}
+    if kind in ("clips_pause", "clips_resume"):
+        clip_store.set_setting(enabled=kind == "clips_resume")
+        return 200, {"ok": True, "message": "Clipper paused." if kind == "clips_pause" else "Clipper is back on."}
+    if kind == "clips_scout":
+        started = clips_bot.in_background(clip_scout.scan, announce=False)
+        return 200, {"ok": True, "message": "Checking what's going viral." if started else "Busy right now; try in a bit."}
+    if kind == "clips_learn":
+        threading.Thread(target=lambda: clips_bot._quiet(clip_learn.review, True), daemon=True).start()
+        return 200, {"ok": True, "message": "Running the weekly review. The report lands in data/clipper/reports."}
+    return 400, {"ok": False, "message": "Unknown clipper action."}
+
+
 def do_action(a):
     kind = a.get("type")
     if kind == "autoreply_on":
@@ -1426,6 +1466,8 @@ def do_action(a):
         return do_open_app(a)
     if str(kind).startswith("reel") and kind not in LOOKUPS:
         return do_reels(kind, a)
+    if str(kind).startswith("clip") and kind not in LOOKUPS:
+        return do_clips(kind, a)
     if kind == "restyle":
         return do_restyle(a)
     if kind == "undo_restyle":
@@ -1503,6 +1545,7 @@ from crimson.skills import weather as weather_skill  # noqa: E402
 
 from crimson import people as people_db           # noqa: E402
 from crimson.reels import bot as reels_bot        # noqa: E402  (Instagram Reels bot, crimson/reels/)
+from crimson.clipper import bot as clips_bot      # noqa: E402  (YouTube clipper bot, crimson/clipper/)
 
 CHAT_HISTORY_FILE = os.path.join(HERE, "data", "command_history.json")
 
@@ -1554,6 +1597,7 @@ LOOKUPS = {
     "read_file": read_file,
     "find_files": find_files,
     "reels_status": lambda a: reels_bot.status(),
+    "clips_status": lambda a: clips_bot.status(),
 }
 
 
@@ -1910,6 +1954,7 @@ def main():
         print(f"Auto-reply didn't resume: {e}")
     threading.Thread(target=sync_daily, daemon=True).start()  # daily Contacts + Messages refresh
     threading.Thread(target=reels_bot.run_forever, daemon=True).start()  # Instagram Reels bot schedule
+    threading.Thread(target=clips_bot.run_forever, daemon=True).start()  # YouTube clipper bot schedule
     if BRAIN == "claude-code":
         with _warm_lock:
             warm_session()  # start warming Claude Code right away, before the first question

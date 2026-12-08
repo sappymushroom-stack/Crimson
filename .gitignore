@@ -31,3 +31,4 @@ data/people.tmp
 
 # Reels bot state (queue, stats, Instagram token)
 data/reels/
+data/clipper/

@@ -8,11 +8,13 @@
 #   crimson hangup     end the call Crimson started
 #   crimson sync       refresh Crimson's copy of your Contacts and Messages now
 #   crimson reels ...  the Instagram Reels bot (status, make, show, approve, reject, auto on|off)
+#   crimson clips ...  the YouTube clipper bot (status, scout, make, long, show, approve, learn, connect...)
 HERE="$HOME/Crimson"
 case "$1" in
   sync)     curl -s -X POST -H 'Content-Type: application/json' -d '{"type":"sync_people"}' http://127.0.0.1:7777/api/action; echo ;;
   hangup|hang-up) curl -s -X POST -H 'Content-Type: application/json' -d '{"type":"hang_up"}' http://127.0.0.1:7777/api/action; echo ;;
   reels)    shift; cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson.reels "$@" ;;
+  clips)    shift; cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson.clipper "$@" ;;
   ""|start) exec "$HERE/scripts/run.sh" ;;
   stop)     exec "$HERE/scripts/stop.sh" ;;
   restart)  "$HERE/scripts/stop.sh"; sleep 1; exec "$HERE/scripts/run.sh" ;;

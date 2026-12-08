@@ -1,0 +1,435 @@
+"""The clipper bot: make_shorts() / make_long() -> queue -> (your OK, or auto) -> post at the right hour.
+
+Posting:
+  upload "api"     uploads through the YouTube API (needs `crimson clips connect`, and Google's API audit,
+                   or the videos are stuck on private)
+  upload "manual"  (the default) at posting time the video goes to ~/Movies/Crimson Clips/ with its title,
+                   description and tags in a .txt (title + description also on the clipboard), YouTube Studio
+                   opens, and you get a notification. The weekly review finds it on your channel by title.
+
+tick() runs every few minutes inside the Crimson server. It scans trends once a day, refreshes our stats
+daily, does the weekly review, keeps Shorts ready ahead, builds the long-form video on long_day, and posts.
+"""
+import random
+import shutil
+import subprocess
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import director, editor, learn, moments, scout, store, youtube, ytdl
+
+_busy = {"making": False, "posting": False, "failed_at": 0, "what": ""}
+_lock = threading.Lock()
+
+
+def notify(text):
+    safe = text.replace('"', "'")[:200]
+    subprocess.run(["osascript", "-e", f'display notification "{safe}" with title "Crimson Clips"'],
+                   capture_output=True, timeout=10)
+
+
+def _single(what, fn, *args):
+    with _lock:
+        if _busy["making"]:
+            raise RuntimeError(f"Already busy ({_busy['what']}).")
+        _busy.update(making=True, what=what)
+    try:
+        return fn(*args)
+    finally:
+        _busy.update(making=False, what="")
+
+
+def _quiet(fn, *args):
+    try:
+        return fn(*args)
+    except Exception as e:
+        store.log("background_failed", fn=getattr(fn, "__name__", "?"), error=str(e)[:300])
+        return None
+
+
+def _credit(streamer, stream=None):
+    cfg = store.settings()["streamers"].get(streamer, {})
+    lines = [f"Credit: {streamer}" + (f" ({cfg['credit']})" if cfg.get("credit") else "")]
+    if stream and stream.get("url"):
+        lines.append(f"From the stream: {stream['url']}")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- Shorts
+def make_shorts(streamer=None, n=3):
+    """Mine one fresh stream and queue up to n Shorts from it. Returns the queued items."""
+    return _single("making Shorts", _make_shorts, streamer, n)
+
+
+def _pick_stream(streamer):
+    """A fresh stream: the chosen streamer first (weighted by playbook x trends), then the others."""
+    first = streamer or moments.choose_streamer()
+    rest = [n for n in store.streamers() if n != first]
+    random.shuffle(rest)
+    for name in [first] + ([] if streamer else rest):
+        streams = moments.fresh_streams(name, store.streamers(active=False).get(name, {}))
+        if streams:
+            return streams[0]
+        store.log("no_fresh_streams", streamer=name)
+    raise RuntimeError("No new streams to clip right now. I'll check again later.")
+
+
+def _make_shorts(streamer, n):
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    work = store.WORK / stamp
+    work.mkdir(parents=True, exist_ok=True)
+    stream = _pick_stream(streamer)
+    name = stream["streamer"]
+    store.log("mining", streamer=name, title=stream["title"][:80], url=stream["url"])
+    wins, info, _audio = moments.scan(stream, work)
+    moments.mark_mined(stream["id"], streamer=name, title=stream["title"], url=stream["url"])
+    if not wins:
+        raise RuntimeError(f"Nothing stood out in {name}'s stream '{stream['title'][:50]}'.")
+    picks = director.pick_moments(name, info, wins, work, n=n)
+    picks = sorted([p for p in picks if float(p.get("score", 0)) >= 6], key=lambda p: -float(p.get("score", 0)))[:n]
+    if not picks:
+        raise RuntimeError(f"Claude didn't find a clip worth posting in '{stream['title'][:50]}'.")
+    experiment = store.read(store.PLAYBOOK, {}).get("experiment", "")
+    made = []
+    for k, m in enumerate(picks):
+        try:
+            item = _one_short(stamp, k, name, stream, m, work, experiment if k == 0 else "")
+            if item:
+                made.append(item)
+        except Exception as e:
+            store.log("short_failed", streamer=name, error=str(e)[:300])
+    if not made:
+        raise RuntimeError("Every clip from that stream failed to edit. See logs/clipper.log.")
+    return made
+
+
+def _one_short(stamp, k, name, stream, m, work, experiment):
+    a, b = max(0, float(m["start"]) - 8), float(m["end"]) + 8
+    src = ytdl.section(stream["url"], a, b, store.SRC / f"{stream['id']}_{int(a)}")
+    dur = editor.probe(src)["duration"]
+    transcript = editor.transcribe(src)
+    clip = {"duration": dur, "transcript": transcript, "what": m.get("what", ""),
+            "sheet": editor.frame_sheet(src, dur, work / f"moment{k + 1}.jpg", n=8)}
+    plan = director.plan_short(name, clip, work, experiment)
+    bank_entry = {"id": f"{stamp}-{k}", "streamer": name, "stream_id": stream["id"], "stream_url": stream["url"],
+                  "stream_title": stream["title"], "src": str(src), "src_from": a, "what": m.get("what", ""),
+                  "score": plan.get("score", m.get("score")), "found": store.now(),
+                  "start": float(plan.get("start", 0)), "end": float(plan.get("end", dur)), "seconds": 0}
+    if plan.get("keep") is False or float(plan.get("score") or 0) < 6:
+        store.log("short_dropped", why=plan.get("why", ""))
+        return None
+    out = store.OUT / f"{stamp}-{k}.mp4"
+    cut = editor.render_short(src, out, float(plan.get("start", 0)), float(plan.get("end", 30)),
+                              layout=plan.get("layout", "fill"), focus=plan.get("focus", 0.5),
+                              hook=str(plan.get("hook", ""))[:60], transcript=transcript,
+                              captions=plan.get("captions", True) is not False, streamer=name)
+    moments.mark_used(stream["id"], a + cut["start"], a + cut["end"])
+    tags = [str(t).lstrip("#") for t in (plan.get("tags") or [])][:12]
+    item = {
+        "id": f"{stamp}-{k}", "kind": "short", "status": "ready", "created": store.now(), "streamer": name,
+        "title": str(plan.get("title", ""))[:95] or f"{name} clip", "file": str(out),
+        "description": (str(plan.get("description", "")).strip() + "\n\n" + _credit(name, stream)
+                        + "\n\n#shorts " + " ".join("#" + t.replace(" ", "") for t in tags[:3])),
+        "tags": tags, "hook": plan.get("hook", ""), "layout": plan.get("layout", "fill"),
+        "captions": plan.get("captions", True), "what": m.get("what", ""), "trend": m.get("trend", ""),
+        "score": plan.get("score"), "why": plan.get("why", ""), "experiment": experiment,
+        "stream_url": stream["url"], **cut,
+    }
+    store.add(item)
+    with store.locked(store.MOMENTS, []) as bank:
+        bank.append({**bank_entry, "start": cut["start"], "end": cut["end"], "seconds": cut["seconds"],
+                     "short_id": item["id"]})
+    store.log("made_short", id=item["id"], streamer=name, title=item["title"], seconds=item["seconds"])
+    return item
+
+
+# ---------------------------------------------------------------- long-form
+def make_long():
+    return _single("making the long video", _make_long)
+
+
+def _make_long():
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    work = store.WORK / f"long-{stamp}"
+    work.mkdir(parents=True, exist_ok=True)
+    views = {i["id"]: i.get("views") for i in store.queue() if i.get("kind") == "short"}
+    bank = [m for m in store.read(store.MOMENTS, []) if store.age_days(m["found"]) <= 8 and not m.get("in_long")
+            and Path(m["src"]).exists()]
+    for m in bank:
+        m["short_views"] = views.get(m.get("short_id"))
+    if len(bank) < 6:
+        raise RuntimeError(f"Only {len(bank)} good moments this week; the long video needs at least 6.")
+    plan = director.plan_long(bank, work)
+    order = [i for i in plan.get("order", []) if isinstance(i, int) and 1 <= i <= len(bank)]
+    if plan.get("keep") is False or len(order) < 5:
+        raise RuntimeError(f"Claude passed on a long video this week: {plan.get('why', '')}")
+    labels = plan.get("labels") or []
+    pieces, chapters, t = [], [], 0.0
+    for j, idx in enumerate(order):
+        m = bank[idx - 1]
+        # A little more room than the Short: long-form viewers like the setup.
+        start, end = max(0, m["start"] - 4), m["end"] + 3
+        transcript = editor.transcribe(m["src"])
+        piece = work / f"piece{j:02d}.mp4"
+        try:
+            dur = editor.render_piece(m["src"], piece, start, end, label=labels[j] if j < len(labels) else "",
+                                      transcript=transcript, streamer=m["streamer"])
+        except Exception as e:
+            store.log("piece_failed", moment=m["id"], error=str(e)[:200])
+            continue
+        pieces.append(piece)
+        chapters.append(f"{int(t // 60)}:{int(t % 60):02d} {labels[j] if j < len(labels) else m['what'][:40]}")
+        t += dur
+    if len(pieces) < 5:
+        raise RuntimeError("Too many moments failed to render for a long video.")
+    out = store.OUT / f"long-{stamp}.mp4"
+    editor.join(pieces, out)
+    tm = bank[min(max(int(plan.get("thumb_moment", order[0])), 1), len(bank)) - 1]
+    thumb = editor.thumbnail(tm["src"], (tm["start"] + tm["end"]) / 2, plan.get("thumb_text", ""),
+                             store.OUT / f"long-{stamp}.jpg")
+    used = [bank[i - 1] for i in order]
+    names = sorted({m["streamer"] for m in used})
+    if chapters and not chapters[0].startswith("0:00"):
+        chapters[0] = "0:00 " + chapters[0].split(" ", 1)[1]
+    desc = (str(plan.get("description", "")).strip() + "\n\n" + "\n".join(chapters) + "\n\n"
+            + "\n".join(_credit(n) for n in names))
+    item = {"id": f"long-{stamp}", "kind": "long", "status": "ready", "created": store.now(),
+            "streamer": ", ".join(names), "title": str(plan.get("title", ""))[:95] or "This week's best moments",
+            "file": str(out), "thumb": str(thumb), "description": desc, "tags": (plan.get("tags") or [])[:15],
+            "why": plan.get("why", ""), "seconds": round(t, 1), "moments": [m["id"] for m in used]}
+    store.add(item)
+    with store.locked(store.MOMENTS, []) as all_moments:
+        for m in all_moments:
+            if m["id"] in item["moments"]:
+                m["in_long"] = item["id"]
+    store.log("made_long", id=item["id"], title=item["title"], minutes=round(t / 60, 1), moments=len(pieces))
+    return item
+
+
+def in_background(fn, *args, announce=True):
+    def go():
+        try:
+            res = fn(*args)
+            items = res if isinstance(res, list) else [res]
+            if announce and items:
+                ask = "" if store.settings()["auto"] else " Say 'Crimson, show me the clip' to see it."
+                notify(f"{len(items)} new video{'s' if len(items) > 1 else ''} ready: {items[0]['title']}.{ask}")
+        except Exception as e:
+            _busy["failed_at"] = time.time()
+            store.log("make_failed", what=getattr(fn, "__name__", "?"), error=str(e)[:300])
+            if announce:
+                notify(f"Clipper: {str(e)[:150]}")
+    if _busy["making"]:
+        return False
+    threading.Thread(target=go, daemon=True).start()
+    return True
+
+
+# ---------------------------------------------------------------- posting
+def mode():
+    return "api" if store.settings()["upload"] == "api" and youtube.ready() else "manual"
+
+
+def publish(item_id):
+    with _lock:
+        if _busy["posting"]:
+            raise RuntimeError("Already posting one.")
+        _busy["posting"] = True
+    try:
+        item = next((i for i in store.queue() if i["id"] == item_id), None)
+        if not item or item["status"] not in ("ready", "approved"):
+            raise RuntimeError("That video isn't waiting to be posted.")
+        store.update(item_id, status="posting")
+        try:
+            if mode() == "api":
+                vid, link = youtube.upload(item["file"], item["title"], item["description"], item.get("tags", []),
+                                           thumb=item.get("thumb"),
+                                           on_step=lambda s: store.log("posting", id=item_id, step=s))
+                store.update(item_id, status="posted", video_id=vid, link=link, posted_at=store.now())
+                notify(f"Posted: {item['title']}")
+            else:
+                folder = _hand_off(item)
+                store.update(item_id, status="sent_manual", folder=str(folder), posted_at=store.now())
+                notify(f"Time to post '{item['title']}'. It's in Movies/Crimson Clips; title and description are on your clipboard.")
+        except Exception as e:
+            store.update(item_id, status="failed", error=str(e)[:300])
+            store.log("post_failed", id=item_id, error=str(e)[:300])
+            notify(f"Posting failed: {str(e)[:120]}")
+            raise
+        store.log("posted", id=item_id, mode=mode())
+        return item
+    finally:
+        _busy["posting"] = False
+
+
+def _hand_off(item):
+    """Manual mode: the video, thumbnail and text in ~/Movies/Crimson Clips/, YouTube Studio open."""
+    store.MANUAL_DIR.mkdir(parents=True, exist_ok=True)
+    safe = "".join(c for c in item["title"] if c.isalnum() or c in " -_!?'").strip()[:60] or item["id"]
+    base = store.MANUAL_DIR / f"{time.strftime('%m-%d')} {safe}"
+    shutil.copy2(item["file"], f"{base}.mp4")
+    if item.get("thumb"):
+        shutil.copy2(item["thumb"], f"{base}.jpg")
+    text = f"{item['title']}\n\n{item['description']}\n\nTags: {', '.join(item.get('tags', []))}\n"
+    Path(f"{base}.txt").write_text(text, encoding="utf-8")
+    subprocess.run(["pbcopy"], input=f"{item['title']}\n\n{item['description']}", text=True, timeout=10)
+    subprocess.Popen(["open", "-R", f"{base}.mp4"])
+    subprocess.Popen(["open", "https://studio.youtube.com"])
+    return store.MANUAL_DIR
+
+
+def publish_in_background(item_id):
+    threading.Thread(target=lambda: _quiet(publish, item_id), daemon=True).start()
+
+
+# ---------------------------------------------------------------- your OK
+def waiting(kind=None):
+    return store.first("ready", kind)
+
+
+def show(kind=None):
+    item = waiting(kind) or store.first("approved", kind)
+    if item:
+        subprocess.Popen(["open", "-a", "QuickTime Player", item["file"]])
+    return item
+
+
+def approve(now=False, kind=None):
+    item = waiting(kind)
+    if not item:
+        return None
+    store.update(item["id"], status="approved", approved_at=store.now())
+    store.log("approved", id=item["id"], now=now)
+    if now:
+        publish_in_background(item["id"])
+    return item
+
+
+def reject(kind=None):
+    item = waiting(kind)
+    if not item:
+        return None
+    store.update(item["id"], status="rejected")
+    store.log("rejected", id=item["id"])
+    return item
+
+
+# ---------------------------------------------------------------- the schedule
+def _posted_today(kind):
+    today = time.strftime("%Y-%m-%d")
+    return [i for i in store.queue() if i.get("kind") == kind and i["status"] in ("posted", "sent_manual")
+            and i.get("posted_at", "").startswith(today)]
+
+
+def _last_post_age_h():
+    times = [i["posted_at"] for i in store.queue() if i.get("posted_at") and i.get("kind") == "short"]
+    return store.age_days(max(times)) * 24 if times else 99
+
+
+def _long_this_week():
+    return [i for i in store.queue() if i.get("kind") == "long" and store.age_days(i["created"]) < 6
+            and i["status"] not in ("rejected", "failed")]
+
+
+def cleanup():
+    """Downloads older than 9 days and finished files of posted videos older than 14 days."""
+    for f in store.SRC.glob("*"):
+        if time.time() - f.stat().st_mtime > 9 * 86400:
+            f.unlink(missing_ok=True)
+    done = {i["file"] for i in store.queue() if i["status"] in ("posted", "sent_manual", "rejected")
+            and store.age_days(i.get("posted_at") or i["created"]) > 14}
+    for f in done:
+        Path(f).unlink(missing_ok=True)
+    for d in store.WORK.glob("*"):
+        if d.is_dir() and time.time() - d.stat().st_mtime > 3 * 86400:
+            shutil.rmtree(d, ignore_errors=True)
+
+
+def tick():
+    s = store.settings()
+    if not s["enabled"]:
+        return "paused"
+    _quiet(cleanup)
+    if not _busy["making"]:
+        if scout.due():
+            return "scouting" if in_background(scout.scan, announce=False) else "busy"
+        if learn.stats_due():
+            _quiet(learn.sync_stats)
+        if learn.review_due() and len(learn.scored()) >= 3:
+            return "reviewing" if in_background(learn.review, announce=False) else "busy"
+
+    q = store.queue()
+    cooling = time.time() - _busy["failed_at"] < 3600
+    shorts_ready = [i for i in q if i.get("kind") == "short" and i["status"] in ("ready", "approved")]
+    now = datetime.now()
+    long_time = (s["long_per_week"] > 0 and now.weekday() == s["long_day"] and now.hour >= max(0, s["long_hour"] - 4))
+    if not _busy["making"] and not cooling:
+        if long_time and not _long_this_week():
+            in_background(make_long)
+        elif len(shorts_ready) < s["shorts_per_day"]:
+            in_background(make_shorts)
+
+    if _busy["posting"]:
+        return "posting"
+    pick = lambda kind: next((i for i in q if i.get("kind") == kind and (i["status"] == "approved"
+                              or (s["auto"] and i["status"] == "ready"))), None)
+    # The long video at its hour on its day.
+    nxt = pick("long")
+    if nxt and long_time and now.hour >= s["long_hour"] and not _posted_today("long"):
+        publish_in_background(nxt["id"])
+        return f"posting {nxt['id']}"
+    # Shorts at the posting hours.
+    due = sum(1 for h in learn.best_hours() if now.hour >= h)
+    if len(_posted_today("short")) < min(due, s["shorts_per_day"]) and _last_post_age_h() >= s["min_gap_hours"]:
+        nxt = pick("short")
+        if nxt:
+            publish_in_background(nxt["id"])
+            return f"posting {nxt['id']}"
+    return "ok"
+
+
+def run_forever(every=300):
+    """The server starts this in a thread."""
+    time.sleep(120)
+    while True:
+        try:
+            tick()
+        except Exception as e:
+            store.log("tick_failed", error=str(e)[:300])
+        time.sleep(every)
+
+
+# ---------------------------------------------------------------- for Crimson to say
+def status():
+    s = store.settings()
+    q = store.queue()
+    done = [i for i in q if i["status"] in ("posted", "sent_manual")]
+    ready = [i for i in q if i["status"] == "ready"]
+    approved = [i for i in q if i["status"] == "approved"]
+    pb, tr = store.read(store.PLAYBOOK, {}), store.read(store.TRENDS, {})
+    hrs = ", ".join(f"{h % 12 or 12}{'am' if h < 12 else 'pm'}" for h in learn.best_hours())
+    parts = [
+        "Clipper bot is " + ("paused" if not s["enabled"] else "on") + ", "
+        + ("posting on its own" if s["auto"] else "asking before each post")
+        + f", {s['shorts_per_day']} Shorts a day at {hrs} and {s['long_per_week']} long video a week.",
+        "Streamers: " + ", ".join(store.streamers()) + ".",
+        "Uploads through the YouTube API." if mode() == "api" else
+        "MANUAL upload mode: at posting time the video lands in Movies/Crimson Clips with its title and description "
+        "on the clipboard, and he uploads it in YouTube Studio" + ("" if youtube.ready() else " (YouTube isn't connected)") + ".",
+        f"Posted today: {len(_posted_today('short'))} Shorts. Posted in total: {len(done)}.",
+    ]
+    if ready:
+        parts.append(f"Waiting for his OK: {len(ready)}, newest '{ready[0]['title']}' ({ready[0]['kind']}, {ready[0]['seconds']}s).")
+    if approved:
+        parts.append(f"Approved and queued: {len(approved)}.")
+    if _busy["making"]:
+        parts.append(f"Right now: {_busy['what']}.")
+    if tr.get("summary"):
+        parts.append(f"Trending this week: {tr['summary']}")
+    if pb.get("summary"):
+        parts.append(f"Last weekly review: {pb['summary']}")
+    if not s["channel_url"] and not youtube.ready():
+        parts.append("His channel link isn't set, so it can't read its own views yet (crimson clips channel <url>).")
+    return " ".join(parts)

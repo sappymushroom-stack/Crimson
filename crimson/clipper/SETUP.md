@@ -1,0 +1,47 @@
+# Clipper bot: setup and day to day
+
+It works right away with no accounts: it scouts trends, finds moments, edits Shorts and the weekly long video,
+and at posting time hands each one to you (manual mode). Two optional steps make it fully hands-off.
+
+## 1. Tell it your channel (so it can learn from your views)
+```
+crimson clips channel https://www.youtube.com/@yourchannel
+```
+Without this (or step 2) the weekly review has no numbers to learn from.
+
+## 2. Connect YouTube (optional, ~15 minutes)
+1. Go to https://console.cloud.google.com, create a project (e.g. "Crimson Clips").
+2. **APIs & Services → Library**: turn on **YouTube Data API v3** and **YouTube Analytics API**.
+3. **APIs & Services → OAuth consent screen**: External, add your own Google account as a test user.
+4. **Credentials → Create credentials → OAuth client ID → Desktop app**. Download the JSON and save it as
+   `~/Crimson/data/clipper/client_secret.json` (don't paste it into chat).
+5. Run `crimson clips connect`, pick the channel's Google account, allow access.
+
+That gives the weekly review exact views, likes and watch-time (% watched), which makes it learn much better.
+
+**Uploading through the API:** Google locks videos uploaded by a new, unaudited API project to *private*.
+To post automatically, apply for the free YouTube API audit (search "YouTube API Services audit and quota
+extension form"). Once approved: `crimson clips upload api`. Until then, manual mode: at each posting time
+the video, its thumbnail and a .txt with the title/description/tags land in `~/Movies/Crimson Clips/`, the
+title and description are on your clipboard, and YouTube Studio opens. Upload, paste, done.
+
+## Day to day
+- "Crimson, show me the clip" / "post it now" / "approve it" / "scrap it".
+- "Crimson, make some clips of Kai Cenat" / "make this week's long video".
+- "Crimson, turn on auto posting for clips" (stops asking). "Pause the clipper" / "resume the clipper".
+- "What's trending for the clips?" / "How's the clip channel doing?"
+- Terminal: `crimson clips status | scout | make [streamer] | long | list | show | approve [--now] | reject |
+  stats | learn | auto on|off | pause | resume | per-day N | streamers | streamer add "Name" <url> [search words]`
+- Weekly reports: `data/clipper/reports/`. Log: `logs/clipper.log`.
+
+## The schedule (settings in data/clipper/settings.json)
+- Trend scan once a day. Stats refresh once a day. Weekly review every 7 days (once 3+ videos are 2+ days old).
+- Shorts: keeps 3 ready ahead, posts 3 a day at the playbook's best hours (12pm, 5pm, 9pm to start).
+- Long-form: built and posted on Saturday afternoons from the week's best moments.
+
+## Fair warning about clipping
+These streamers welcome clip channels, but YouTube can still put Content ID claims on clips (music playing in
+the background is the usual cause) and its "reused content" rule can block monetization of channels that only
+repost. The bot cuts from the streamers' own streams (never another clipper's edit), credits the streamer and
+the stream in every description, and edits each clip (cut, hook, captions, layout), which is what YouTube
+looks for. If a streamer ever asks clippers to stop, turn him off: `crimson clips streamer off "Name"`.
