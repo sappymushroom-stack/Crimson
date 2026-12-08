@@ -420,7 +420,7 @@ setInterval(()=>{$('clock').textContent=new Date().toLocaleTimeString([], {hour1
 
 /* ---------------- reactor core ---------------- */
 let mode='dormant'; // dormant | listening | awake | thinking | speaking
-const MODE_LABEL={dormant:'DORMANT',listening:'LISTENING FOR WAKE WORD',awake:'ONLINE',thinking:'THINKING',speaking:'SPEAKING',replying:'YOUR TURN — JUST ANSWER'};
+const MODE_LABEL={dormant:'DORMANT',listening:'LISTENING FOR WAKE WORD',awake:'ONLINE',thinking:'THINKING',speaking:'SPEAKING',replying:'YOUR TURN — JUST ANSWER',hearing:'LISTENING — KEEP TALKING'};
 function setMode(m){mode=m;$('coreState').textContent=MODE_LABEL[m]}
 // The core is a nebula sphere: drifting gas clouds and three parallax layers of stars inside a glowing globe,
 // with loose star dust floating around it. Star positions and fixed gradients are built once per canvas.
@@ -476,7 +476,7 @@ function drawReactor(cv,t,energy){
     x.closePath();x.stroke()}
   x.setTransform(1,0,0,1,0,0);
 }
-const ENERGY={dormant:.15,listening:.35,awake:.7,thinking:1,speaking:.95,replying:.85};
+const ENERGY={dormant:.15,listening:.35,awake:.7,thinking:1,speaking:.95,replying:.85,hearing:.9};
 let eCur=.15, lastFrame=0, coreVisible=true;
 new IntersectionObserver(es=>{coreVisible=es[0].isIntersecting}).observe($('core'));
 // 30 frames a second is plenty for a slow spin, and nothing is drawn while the core is off screen.
@@ -906,6 +906,9 @@ fetch('/api/memory').then(r=>r.json()).then(m=>{ if(Array.isArray(m.history)&&!h
 // After Crimson speaks a question, listen for the answer without needing "Okay Crimson".
 async function speakThenListen(text,expectReply){
   await say(text);
+  if(text) lastSpoken={text,at:Date.now()};
+  // Stay in the conversation: for CONVO_MS after he hears a reply, he can keep talking without saying "Crimson".
+  if(awake && armed && !collecting()){ convoUntil=Date.now()+CONVO_MS; if(!expectReply) voiceNote('Still listening. Keep talking, no need to say "Crimson".') }
   if(expectReply && awake){
     pendingUntil=Date.now()+REPLY_WINDOW_MS; setMode('replying');
     voiceNote(armed?'Your turn. Just answer, no need to say "Crimson".':'Your turn. Type your answer below, or tap the core to talk.');
@@ -913,7 +916,9 @@ async function speakThenListen(text,expectReply){
   }
 }
 async function ask(q,{briefing=false}={}){
-  if(busy) return; busy=true; stopSpeaking(); pendingUntil=0;
+  // Still thinking about the last thing? Hold on to this and ask it right after, instead of dropping it.
+  if(busy){ queuedAsk=queuedAsk?queuedAsk+' '+q:q; voiceNote('Got it, I\'ll get to that next: “'+queuedAsk+'”'); return }
+  busy=true; stopSpeaking(); pendingUntil=0;
   log('you',q); setMode('thinking');
   $('rdQ').textContent='› '+q; $('rdTitle').textContent='Thinking…'; $('rdTitle').classList.add('caret'); $('rdPoints').innerHTML=''; $('rdNext').hidden=true; $('rdAsk').hidden=true;
   const prompt=`You are Crimson, the AI voice of "Crimson Command" (built on Claude), a red AI command center that oversees the AI agents and software projects of ${USER_NAME}, your user. Your manner is that of ${cur().manner}
@@ -962,6 +967,7 @@ Use send_message for iMessages and texts. For other apps (WhatsApp, Slack, Disco
 - {"type":"build","name":"short-project-name","task":"a clear, complete instruction for Claude Code"} opens a Claude Code window that builds or changes software; he watches it and approves its changes there.
 - {"type":"restyle","request":"exactly what he wants changed about how you look, in full detail"} EDITS YOUR OWN LOOK: Claude Code rewrites your page's colors, glows, fonts, layout or design to match, then your window reloads in the new look (it takes a minute or two). Use it whenever he asks you to change your color, theme, design, style, font or layout ("make yourself blue", "go purple and gold", "make the core bigger"). Don't ask to confirm; in "spoken" say you're restyling yourself and it'll take a minute. {"type":"undo_restyle"} goes back to your previous look (when he says undo that, go back, or change it back). {"type":"stop_restyle"} cancels a restyle in progress.
 - INSTAGRAM REELS BOT: it picks videos from his camera roll, edits them into Reels from what does well on his account, and posts 2-3 a day at his best hours. {"type":"reels_status"} is a lookup (what's waiting, what posted, what works on his account). {"type":"reel_show"} opens the reel waiting for his OK so he can watch it (read him its caption). {"type":"reel_approve","now":false} OKs the waiting reel: "now":true posts it right away (he says post it now), false posts at the next posting time (he says approve it, looks good). Only approve when he himself clearly says to post or approve it. {"type":"reel_reject"} scraps the waiting reel and makes another. {"type":"reel_make"} makes a new one now. {"type":"reels_auto","on":true} lets it post without asking (false: ask first again). {"type":"reels_pause"} / {"type":"reels_resume"} stop or restart the bot. {"type":"reels_sync"} re-reads his Instagram stats. While Instagram isn't connected it's in manual mode: approving puts the reel in his "Crimson Reels" Photos album with the caption (also copied to his clipboard) and he posts it from the Instagram app himself.
+- YOUTUBE CLIPPER BOT: it clips streamers (IShowSpeed, Adin Ross, N3on, Kai Cenat), edits Shorts like the big clip channels, posts 3 a day plus a long-form video every week, and reviews its results weekly to learn what works. {"type":"clips_status"} is a lookup (what's waiting, what's trending, the last review). {"type":"clip_show"} opens the next clip waiting for his OK. {"type":"clip_approve","now":false} OKs it ("now":true posts right away). Only approve when he himself clearly says to. {"type":"clip_reject"} scraps it. {"type":"clip_make","streamer":"name or empty"} clips a fresh stream now; {"type":"clip_make","long":true} builds the weekly long video now. {"type":"clips_auto","on":true} posts without asking (false: ask first). {"type":"clips_pause"} / {"type":"clips_resume"}. {"type":"clips_scout"} re-checks what's going viral. {"type":"clips_learn"} runs the weekly review now. Until the YouTube API is approved it's in manual mode: at posting time the video lands in Movies/Crimson Clips with the title and description on his clipboard and he uploads it in YouTube Studio.
 Only add an action when he clearly asks for it. Say in "spoken" what you are opening or starting. Never invent other action types.
 Reply with ONLY a JSON object, no code fences:
 {"title": "a 3-7 word headline", "points": [${briefing?'"4-8':'"0-5'} short, specific bullet points for the screen, each one sentence"], "next": "the single best next step, one sentence (or empty string)", "spoken": "1-2 short, natural sentences to say aloud, in your style, NOT including the question", "question": "a question back to him ONLY if you truly need his answer; otherwise empty string", "actions": [ ]}
@@ -990,8 +996,10 @@ ${USER_NAME.toUpperCase()}: ${q}`;
   $('rdTitle').classList.remove('caret');
   const spokenFull=[r.spoken,r.question].filter(Boolean).join(' ');
   log('ai',spokenFull||r.title); busy=false; setMode(awake?'awake':(armed?'listening':'dormant'));
+  if(queuedAsk){ const next=queuedAsk; queuedAsk=''; showRundown(q,r); await say(r.spoken); return ask(next) }
   await Promise.all([showRundown(q,r), speakThenListen(spokenFull,!!r.question)]);
 }
+let queuedAsk='';
 $('askForm').addEventListener('submit',e=>{e.preventDefault();const q=$('askInput').value.trim();if(!q)return;$('askInput').value='';wake(true);
   if(callReply(q)) return; if(HANG_UP.test(q)){ log('you',q); return hangUp() } ask(q)});
 document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>{wake(true);ask(b.dataset.q)});
@@ -1068,7 +1076,7 @@ function greeting(){
   const question = pick(['What do you need?','Ready when you are.','What are we doing?']);
   return {hello, question, text:`${hello} ${question}`};
 }
-function sleep(){awake=false;pendingUntil=0;$('wakeBtn').textContent='Wake';setMode(armed?'listening':'dormant');log('sys','Standing down. Say "Crimson, wake up" to resume.');
+function sleep(){awake=false;pendingUntil=0;convoUntil=0;stopCollecting();$('wakeBtn').textContent='Wake';setMode(armed?'listening':'dormant');log('sys','Standing down. Say "Crimson, wake up" to resume.');
   say(pick([`Standing down. Catch you later, ${USER_NAME}.`,'Standing down, sir.',`Going quiet. Holler when you need me, ${USER_NAME}.`]))}
 let lastHandled='', pendingUntil=0;
 // "Crimson" on its own triggers; "okay / alright / hey Crimson" still work too.
@@ -1077,46 +1085,80 @@ const TRIGGER=new RegExp("\\b(?:(?:okay|ok|o\\.\\s?k\\.?|okey|alright|all right|
 // so words that are part of what it's saying right now never count.
 const plain=s=>' '+s.toLowerCase().replace(/[^a-z0-9' ]+/g,' ').replace(/\s+/g,' ').trim()+' ';
 const isEcho=t=>!!speakingText && plain(speakingText).includes(plain(t));
-function cutsIn(t){ const m=t.trim().match(TRIGGER); return !!m && m.index===0 && !isEcho(t) }
-function cutOff(){ stopSpeaking(); speakingText=''; speechEndedAt=0; setMode('replying'); $('heard').textContent='Listening… go ahead.' }
-function onPhrase(text){
-  const t=text.trim(); if(!t||t===lastHandled) return;
-  if((mode==='speaking' || Date.now()-speechEndedAt<1200) && cutsIn(t)) cutOff();
-  lastHandled=t;
-  // Crimson never says its own trigger words aloud, so anything that matches here came from you.
-  if(WAKE.test(t)){ stopSpeaking(); if(awake){ speakThenListen(pick([`Still here, ${USER_NAME}. What's up?`,`Right here, sir. What do you need?`]),true) } else wake(false); return }
-  // Ignore everything heard while Crimson is talking (and just after), so it never answers its own voice. Press Space to cut it off.
-  if(mode==='speaking' || Date.now()-speechEndedAt<1200) return;
-  if(callReply(t)) return;                              // a call is waiting: this is his yes or no
-  let cmd=null;
-  const m=t.match(TRIGGER);
-  if(m) cmd=t.slice(m.index+m[0].length).trim();
-  else if(Date.now()<pendingUntil) cmd=t;              // answering Crimson's question, or right after a bare "Okay Crimson"
-  if(cmd===null){ $('heard').textContent='(ignored) “'+t+'”'; return }
-  pendingUntil=0; stopSpeaking();
-  if(m) chime();
-  if(!cmd){ wake(true); pendingUntil=Date.now()+8000; $('heard').textContent='Listening… go ahead.'; setMode('replying'); return }
+// His name anywhere in what he says (not only at the start) counts, as long as it isn't Crimson hearing itself.
+const NAME_ANY=new RegExp(TRIGGER.source,'gi');
+const hasName=t=>{ NAME_ANY.lastIndex=0; return NAME_ANY.test(t) };
+const stripName=t=>t.replace(NAME_ANY,' ').replace(/\s+/g,' ').replace(/^[\s,.!?-]+|[\s,]+$/g,'').trim();
+function cutsIn(t){ return hasName(t) && !isEcho(t) }
+function cutOff(){ stopSpeaking(); speakingText=''; speechEndedAt=0; if(!collecting()) collect('') }
+
+/* Listening session: once he says "Crimson", EVERYTHING he says is collected, across pauses, until he has
+   been quiet for TALK_GAP_MS. Only then is it sent as one request. After Crimson answers, the conversation
+   stays open for CONVO_MS: he can keep talking without saying the name again. */
+const TALK_GAP_MS=2500;    // this much quiet after he speaks = he's finished
+const FIRST_WORDS_MS=9000; // after a bare "Crimson", how long to wait for him to start
+const CONVO_MS=30000;      // after a reply, how long he can carry on without the name
+let collected='', livePartial='', sendTimer=null, convoUntil=0, swallow=null, lastSpoken={text:'',at:0}, lastHandledAt=0;
+const collecting=()=>sendTimer!==null;
+function showCollected(){ const s=(collected+' '+livePartial).trim(); $('heard').textContent=s?'Listening… “'+s+'”':'Listening… go ahead.' }
+function collect(words){
+  if(words) collected=(collected+' '+words).trim();
+  convoUntil=0; pendingUntil=0; setMode('hearing'); showCollected(); stillTalking();
+}
+function stillTalking(){ clearTimeout(sendTimer); sendTimer=setTimeout(flush,(collected||livePartial)?TALK_GAP_MS:FIRST_WORDS_MS) }
+function stopCollecting(){ clearTimeout(sendTimer); sendTimer=null; collected=''; livePartial='' }
+function flush(){
+  // Chrome sometimes never finalizes the last bit: use the unfinished words too, and drop that final if it shows up late.
+  if(livePartial){ swallow={text:livePartial,at:Date.now()} }
+  const cmd=stripName((collected+' '+livePartial).trim());
+  stopCollecting();
+  if(!cmd){ setMode(awake?'awake':armed?'listening':'dormant'); voiceNote(''); return }
   if(SLEEP.test(cmd)) return sleep();
   wake(true);
   if(HANG_UP.test(cmd)){ log('you',cmd); return hangUp() }
   if(/walk me through|briefing|brief me|run ?down of everything/i.test(cmd)) return $('briefBtn').click();
   ask(cmd);
 }
+// A late echo of what Crimson just said (Chrome can finalize it a few seconds after the voice stops).
+const isLateEcho=t=>Date.now()-lastSpoken.at<6000 && plain(lastSpoken.text).includes(plain(t));
+function onPhrase(text){
+  const t=text.trim(); if(!t) return;
+  if(t===lastHandled && Date.now()-lastHandledAt<3000) return;   // the same final delivered twice
+  if(swallow){ const old=swallow; swallow=null;
+    if(Date.now()-old.at<5000 && (plain(old.text).includes(plain(t))||plain(t).includes(plain(old.text)))) return }
+  const named=hasName(t);
+  if((mode==='speaking' || Date.now()-speechEndedAt<1200) && cutsIn(t)) cutOff();
+  lastHandled=t; lastHandledAt=Date.now();
+  // Crimson never says its own trigger words aloud, so anything that matches here came from you.
+  if(WAKE.test(t)){ stopSpeaking(); stopCollecting(); if(awake){ speakThenListen(pick([`Still here, ${USER_NAME}. What's up?`,`Right here, sir. What do you need?`]),true) } else wake(false); return }
+  // Ignore what's heard while Crimson is talking (and just after) unless he says its name, so it never answers its own voice.
+  if(mode==='speaking' || Date.now()-speechEndedAt<1200) return;
+  if(callReply(t)) return;                              // a call is waiting: this is his yes or no
+  if(collecting()){ collect(named?stripName(t):t); return }   // he's still talking: keep everything
+  if(named){ chime(); stopSpeaking(); wake(true); collect(stripName(t)); return }
+  // No name, but he's answering Crimson's question or carrying on the conversation.
+  // (Also anything he adds while Crimson is still thinking: it gets asked right after.)
+  if((Date.now()<pendingUntil || Date.now()<convoUntil || busy) && !isLateEcho(t)){ wake(true); collect(t); return }
+  $('heard').textContent='(ignored) “'+t+'”';
+}
 function wire(d){
   if(!d||d._wired) return; d._wired=true;
-  // If a phrase with the trigger words sits unfinished for 1.4s, act on it anyway.
-  let partialTimer=null;
-  d.onPartial(({text})=>{$('heard').textContent='“'+text+'”'; clearTimeout(partialTimer);
+  d.onPartial(({text})=>{
     if(mode==='speaking' && cutsIn(text)) cutOff();   // stop talking the moment he says "Crimson"
-    if(TRIGGER.test(text)||WAKE.test(text)) partialTimer=setTimeout(()=>onPhrase(text),1800)});
-  d.onFinal(({text})=>{clearTimeout(partialTimer); $('heard').textContent='“'+text+'”'; onPhrase(text)});
+    if(collecting()){ livePartial=text; showCollected(); stillTalking(); return }   // he's mid-sentence: keep waiting
+    $('heard').textContent='“'+text+'”';
+    // His name, heard mid-sentence: start listening now (chime), and keep going until he's done.
+    if(mode!=='speaking' && Date.now()-speechEndedAt>=1200 && hasName(text) && !WAKE.test(text) && !pendingCall){
+      chime(); stopSpeaking(); wake(true); livePartial=text; collect('') }
+  });
+  d.onFinal(({text})=>{ livePartial=''; onPhrase(text) });
   d.onState(({state,reason})=>{
     armed = state==='listening';
     $('voiceStatus').textContent = armed?'Mic live':(reason&&!/stopped/.test(reason)?'Mic off ('+reason+')':'Mic off');
     if(!armed && reason==='hidden') voiceNote('Mic paused while the page was hidden. Click anywhere to bring it back.');
     // Keep the mic on: when it drops on its own, try to reopen it (the next click anywhere also reopens it).
     if(!armed && micWanted && !pausedForSpeech && !/viewer_stopped|not_granted/.test(reason||'')) setTimeout(tryRestartMic,500);
-    if(mode!=='thinking'&&mode!=='speaking'&&mode!=='replying') setMode(awake?'awake':armed?'listening':'dormant');
+    if(mode!=='thinking'&&mode!=='speaking'&&mode!=='replying'&&mode!=='hearing') setMode(awake?'awake':armed?'listening':'dormant');
   });
 }
 // Load dictation early so the click can call start() with nothing awaited before it.
@@ -1159,7 +1201,7 @@ document.addEventListener('keydown',e=>{
 // One Crimson at a time: when a newer window opens, this one turns its mic off and says it can be closed.
 function stepAside(){
   if(document.getElementById('aside')) return;
-  micWanted=false; try{ dict&&dict.stop() }catch(e){} stopSpeaking(); awake=false; pendingUntil=0; setMode('dormant');
+  micWanted=false; try{ dict&&dict.stop() }catch(e){} stopSpeaking(); awake=false; pendingUntil=0; convoUntil=0; stopCollecting(); setMode('dormant');
   $('voiceStatus').textContent='Mic off (newer window open)';
   const d=document.createElement('div'); d.id='aside';
   d.style.cssText='position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(10,4,6,.94);color:#fff0ef;font:16px Inter,system-ui,sans-serif;text-align:center;padding:24px';
