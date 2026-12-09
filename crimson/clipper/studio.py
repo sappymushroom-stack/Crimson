@@ -148,3 +148,41 @@ def upload(path, title, description, thumb=None, on_step=lambda s: None):
                 page.close()
             except Exception:
                 pass
+
+
+def _condense(text, limit):
+    lines = [ln.strip() for ln in text.replace("⁨", "").replace("⁩", "").replace("‎", "").split("\n")]
+    keep, prev = [], None
+    for ln in lines:
+        if ln and ln != prev and len(ln) < 120:
+            keep.append(ln)
+            prev = ln
+    return " | ".join(keep)[:limit]
+
+
+def analytics(video_ids, limit=1500):
+    """{video_id: condensed text of its Studio analytics (overview + engagement)}. Claude reads the numbers."""
+    from playwright.sync_api import sync_playwright
+    out = {}
+    with sync_playwright() as p:
+        b, ctx = _browser(p)
+        page = ctx.new_page()
+        try:
+            for vid in video_ids:
+                parts = []
+                for tab in ("tab-overview", "tab-engagement"):
+                    try:
+                        page.goto(f"https://studio.youtube.com/video/{vid}/analytics/{tab}/period-default",
+                                  wait_until="domcontentloaded", timeout=45000)
+                        page.wait_for_timeout(7000)
+                        if "accounts.google.com" in page.url:
+                            raise RuntimeError("signed out")
+                        main = page.locator("#main").first if page.locator("#main").count() else page.locator("body")
+                        parts.append(f"[{tab[4:]}] " + _condense(main.inner_text(), limit))
+                    except Exception as e:
+                        store.log("studio_analytics_failed", video=vid, tab=tab, error=str(e)[:150])
+                if parts:
+                    out[vid] = "\n".join(parts)
+        finally:
+            page.close()
+    return out

@@ -58,8 +58,25 @@ def sync_stats():
             nums, ret = youtube.stats(ids), youtube.retention(ids)
         except youtube.YTError as e:
             store.log("stats_api_failed", error=str(e))
+    if not nums:   # no API: the public numbers per video (views, likes, comments)
+        for vid in ids:
+            try:
+                info = ytdl.info(f"https://www.youtube.com/watch?v={vid}")
+                nums[vid] = {"views": info.get("view_count"), "likes": info.get("like_count"),
+                             "comments": info.get("comment_count")}
+            except Exception as e:
+                store.log("stats_read_failed", video=vid, error=str(e)[:150])
+        nums = {k: v for k, v in nums.items() if v.get("views") is not None}
     if not nums and store.settings()["channel_url"]:
         nums = {v["id"]: {"views": v["views"]} for v in ytdl.channel_videos(store.settings()["channel_url"])}
+    if store.settings().get("upload") == "browser":   # Studio's own analytics: retention, swipe-aways, sources
+        try:
+            from . import studio
+            fresh = [i["video_id"] for i in items if store.age_days(i.get("posted_at")) <= 30]
+            for vid, text in studio.analytics(fresh).items():
+                ret.setdefault(vid, {})["studio"] = text
+        except Exception as e:
+            store.log("studio_analytics_failed", error=str(e)[:200])
     st = store.read(store.STATS, {})
     hist = st.setdefault("videos", {})
     for i in items:
@@ -96,16 +113,23 @@ def _row(i):
     hour = i.get("posted_at", "")[11:13]
     bits = [f"{i['kind'].upper()} {i.get('vs_avg', '?')}x vs avg, {i['views']:,} views",
             f"likes {i.get('likes', '?')}, comments {i.get('comments', '?')}"]
+    if i.get("likes") is not None and i.get("views"):
+        bits.append(f"{1000 * i['likes'] / i['views']:.0f} likes per 1k views")
     if i.get("avg_percent") is not None:
         bits.append(f"watched {i['avg_percent']:.0f}% on average ({i.get('avg_seconds', 0):.0f}s)")
     bits += [f"streamer {i.get('streamer', '?')}", f"{i.get('seconds', '?')}s long", f"posted at {hour}:00",
              f"title \"{i['title']}\""]
     if i["kind"] == "short":
-        bits += [f"hook \"{i.get('hook', '')}\"", f"layout {i.get('layout')}", f"captions {i.get('captions')}",
+        m = i.get("music")
+        bits.append(f"music: {m['mood']} {m['genre']} ({m['title']}, {m['volume']})" if m else "music: none")
+        bits += [f"hook \"{i.get('hook', '')}\"", f"framing {i.get('layout')}", f"captions {i.get('captions')}",
                  f"moment: {i.get('what', '')}", f"our predicted score {i.get('score', '?')}"]
     if i.get("experiment"):
         bits.append(f"EXPERIMENT: {i['experiment']}")
-    return " | ".join(bits)
+    row = " | ".join(bits)
+    if i.get("studio"):
+        row += "\n    STUDIO ANALYTICS: " + i["studio"].replace("\n", "\n    ")
+    return row
 
 
 def review(force=False):
@@ -131,7 +155,8 @@ def review(force=False):
               "## Changes for next week", *[f"- {w}" for w in out.get("fixes", [])],
               f"- Experiment: {out.get('experiment', '')}", "",
               "## Streamer weights", "```", json.dumps(out.get("streamer_weights", {}), indent=1), "```", "",
-              "## Every video judged (best first)", *[f"- {_row(i)}" for i in items]]
+              f"Music: {out.get('music_style', '')}", "",
+              "## Every video judged (best first)", *[f"- {_row(i).split(chr(10))[0]}" for i in items]]
     (store.REPORTS / f"{day}.md").write_text("\n".join(report) + "\n", encoding="utf-8")
     store.log("reviewed", judged=len(items), summary=out.get("summary", "")[:200])
     subprocess.run(["osascript", "-e", 'display notification "Weekly review is in: data/clipper/reports" '

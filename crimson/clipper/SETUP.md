@@ -37,6 +37,12 @@ extension form"). Once approved: `crimson clips upload api`. (Browser uploading,
 the video, its thumbnail and a .txt with the title/description/tags land in `~/Movies/Crimson Clips/`, the
 title and description are on your clipboard, and YouTube Studio opens. Upload, paste, done.
 
+## Music
+When Claude thinks music fits a clip (its emotion, its audience), the bot mixes in a track from YouTube's own
+Audio Library: "no attribution required" tracks only, so no copyright claims. It sits under the stream audio
+and ducks when people talk. The library grows on its own (Application Support/Crimson/clipper/music/,
+index in data/clipper/music.json); the weekly review learns which moods and genres work (`music_style`).
+
 ## Day to day
 - "Crimson, show me the clip" / "post it now" / "approve it" / "scrap it".
 - "Crimson, make some clips of Kai Cenat" / "make this week's long video".

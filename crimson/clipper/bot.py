@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import director, editor, learn, moments, scout, store, youtube, ytdl
+from . import music, director, editor, learn, moments, scout, store, youtube, ytdl
 
 _busy = {"making": False, "posting": False, "failed_at": 0, "what": ""}
 _lock = threading.Lock()
@@ -105,6 +105,19 @@ def _make_shorts(streamer, n):
     return made
 
 
+def _music_for(m):
+    """The director's music call -> a library track (downloads more of that mood if needed), or None."""
+    if not isinstance(m, dict) or not m.get("use") or not m.get("mood"):
+        return None
+    try:
+        recent = [i["music"]["title"] for i in store.queue()[-6:] if i.get("music")]
+        t = music.pick(m["mood"], m.get("genre"), avoid=recent)
+    except Exception as e:
+        store.log("music_failed", error=str(e)[:200])
+        return None
+    return t and {**t, "volume": m.get("volume") if m.get("volume") in ("low", "medium", "high") else "low"}
+
+
 def _hashtags(tags):
     """Tags as hashtags with no repeats ("Kai Cenat" and "kaicenat" are the same one)."""
     out = []
@@ -131,10 +144,15 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
         store.log("short_dropped", why=plan.get("why", ""))
         return None
     out = store.OUT / f"{stamp}-{k}.mp4"
+    track = _music_for(plan.get("music"))
     cut = editor.render_short(src, out, float(plan.get("start", 0)), float(plan.get("end", 30)),
                               layout=plan.get("layout", "fill"), focus=plan.get("focus", 0.5),
                               hook=str(plan.get("hook", ""))[:60], transcript=transcript,
-                              captions=plan.get("captions", True) is not False, streamer=name)
+                              captions=plan.get("captions", True) is not False, streamer=name,
+                              music=track and {"file": track["file"], "volume": track["volume"],
+                                               "start": min(track["seconds"] * 0.15, 20)})
+    if track:
+        music.mark_used(track["title"])
     moments.mark_used(stream["id"], a + cut["start"], a + cut["end"])
     tags = [str(t).lstrip("#") for t in (plan.get("tags") or [])][:12]
     item = {
@@ -145,6 +163,8 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
         "tags": tags, "hook": plan.get("hook", ""), "layout": plan.get("layout", "fill"),
         "captions": plan.get("captions", True), "what": m.get("what", ""), "trend": m.get("trend", ""),
         "score": plan.get("score"), "why": plan.get("why", ""), "experiment": experiment,
+        "music": track and {k2: track[k2] for k2 in ("title", "artist", "mood", "genre", "volume")},
+        "music_why": (plan.get("music") or {}).get("why", ""),
         "stream_url": stream["url"], **cut,
     }
     store.add(item)

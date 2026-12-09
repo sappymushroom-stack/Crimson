@@ -56,9 +56,37 @@ def _caption_lines(transcript, start, end, style, not_before=0.0, per=3):
     return lines
 
 
-def _audio_and_encode(src_has_audio, dur, graph, out, extra_inputs=()):
+MUSIC_UNDER_DB = {"low": 14, "medium": 10, "high": 6}   # music this far below the clip audio, then ducked under speech
+
+
+def _lufs(path, start, dur, video=False):
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(path), "-vn",
+                        "-af", "ebur128", "-f", "null", "-"], capture_output=True, text=True, timeout=300)
+    m = re.findall(r"I:\s+(-?[\d.]+) LUFS", r.stderr)
+    return float(m[-1]) if m else None
+
+
+def _music_volume(src, start, dur, music):
+    """Gain for the music so it sits the chosen number of dB under this clip's own audio."""
+    clip, track = _lufs(src, start, dur), _lufs(music["file"], float(music.get("start", 0)), dur)
+    if clip is None or track is None or clip < -60 or track < -60:
+        return 0.15
+    gap = MUSIC_UNDER_DB.get(music.get("volume"), MUSIC_UNDER_DB["low"])
+    return round(min(10 ** ((clip - gap - track) / 20), 1.0), 3)
+
+
+def _audio_and_encode(src_has_audio, dur, graph, out, extra_inputs=(), music=None):
+    """music: {"file", "gain", "start": seconds into the track} mixed under the clip audio."""
     args = list(extra_inputs)
-    if src_has_audio:
+    if src_has_audio and music:
+        vol = music.get("gain", 0.15)
+        args += ["-ss", f"{float(music.get('start', 0)):.2f}", "-i", str(music["file"])]
+        graph += (f";[0:a]aresample=48000,asplit=2[voice][key];"
+                  f"[1:a]aresample=48000,aformat=channel_layouts=stereo,atrim=0:{dur:.2f},volume={vol},"
+                  f"afade=t=in:d=0.8,afade=t=out:st={max(dur - 1.5, 0):.2f}:d=1.5[m];"
+                  f"[m][key]sidechaincompress=threshold=0.04:ratio=5:attack=15:release=350[duck];"
+                  f"[voice][duck]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11[a]")
+    elif src_has_audio:
         graph += ";[0:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
     else:
         args += ["-f", "lavfi", "-t", f"{dur:.2f}", "-i", "anullsrc=r=48000:cl=stereo"]
@@ -110,7 +138,7 @@ def _framing(src, start, dur, layout, W, H, work, stem):
 
 
 def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transcript=(), captions=True,
-                 streamer=""):
+                 streamer="", music=None):
     W, H = 1080, 1920
     info = probe(src)
     start = max(0.0, min(start, info["duration"] - 3))
@@ -143,7 +171,9 @@ def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transc
         video = f"[0:v]scale=-2:{H},crop={W}:{H}:(iw-{W})*{f:.3f}:0"
     graph = (video + f",setsar=1,fps=30[base];[base]ass={subs.name}:fontsdir={FONT_DIR},format=yuv420p[v]")
     args = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(src)]
-    run(args + _audio_and_encode(info["audio"], dur, graph, out), cwd=str(work))
+    if music and info["audio"]:
+        music = {**music, "gain": _music_volume(src, start, dur, music)}
+    run(args + _audio_and_encode(info["audio"], dur, graph, out, music=music), cwd=str(work))
     return {"start": start, "end": end, "seconds": round(dur, 1), "layout": used}
 
 
