@@ -195,7 +195,12 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 .vape-callout:hover{transform:translateY(-2px)}
 .vape-callout:active{transform:scale(.94)}
 .vape-callout:focus-visible{outline:3px solid #5ff2e8;outline-offset:4px}
+/* the tree (Dec 8 2026): Brodie's dressed-up Christmas tree, cut out, pinned bottom-left; clicks pass through it */
+.corner-tree{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom));z-index:5;
+  height:clamp(140px,30vh,340px);width:auto;pointer-events:none;user-select:none;
+  filter:drop-shadow(0 0 18px rgba(255,45,63,.35)) drop-shadow(0 6px 10px rgba(0,0,0,.6))}
 </style>
+<img class="corner-tree" src="/tree.png" alt="">
 <button type="button" class="vape-callout" id="vapeBtn" aria-label="Blow vape smoke">VAPE</button>
 
 <div id="boot" aria-live="polite">
@@ -1266,7 +1271,7 @@ renderAll(); connectDb(); setMode('dormant'); requestAnimationFrame(loop); boot(
   }
 })();
 </script>
-<!-- Vape smoke: pressing the VAPE button blows a hazy white cloud from the corner across the screen, then it slowly clears. With Reduce Motion on, it's just a soft haze that fades in and out. -->
+<!-- Vape smoke: pressing the VAPE button sends a white smoke haze rising from the bottom of the screen, then it slowly clears. With Reduce Motion on, it's just a soft haze that fades in and out. -->
 <canvas id="smoke" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;z-index:45;pointer-events:none"></canvas>
 <script>
 (()=>{
@@ -1281,18 +1286,17 @@ renderAll(); connectDb(); setMode('dormant'); requestAnimationFrame(loop); boot(
     r.addColorStop(0,'rgba(255,255,255,.55)'); r.addColorStop(.45,'rgba(245,245,250,.28)'); r.addColorStop(1,'rgba(240,240,245,0)');
     g.fillStyle=r; g.fillRect(0,0,256,256) }
   function puff(ox,oy,power){
-    const ang=Math.PI*1.2+(Math.random()-.5)*0.9;           // up and to the left, fanning out
-    const sp=(6+Math.random()*10)*power;
+    const ang=-Math.PI/2+(Math.random()-.5)*0.6;            // straight up, drifting a little side to side
+    const sp=(3+Math.random()*5)*power;
     puffs.push({x:ox,y:oy,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,r:20+Math.random()*30,grow:2.2+Math.random()*2.5,
       life:1,decay:0.0035+Math.random()*0.003,rot:Math.random()*6.3,spin:(Math.random()-.5)*0.01,wob:Math.random()*6.3})
   }
   function start(){ if(!running){ running=true; requestAnimationFrame(draw) } }
   btn.addEventListener('click',()=>{
-    const b=btn.getBoundingClientRect(), ox=b.left+b.width*0.3, oy=b.top+b.height*0.4;
     hazeTarget=Math.min(0.5,hazeTarget+0.32);
     if(!still){
-      let n=0; const exhale=setInterval(()=>{                  // a ~1.3 s exhale: strong at first, then trailing off
-        const power=1-n/40; for(let i=0;i<3;i++) puff(ox,oy,0.4+power);
+      let n=0; const exhale=setInterval(()=>{                  // a ~1.3 s plume welling up along the whole bottom edge
+        const power=1-n/40; for(let i=0;i<3;i++) puff(Math.random()*innerWidth,innerHeight+40,0.4+power);
         if(++n>=40) clearInterval(exhale)
       },32);
     }
@@ -1301,7 +1305,10 @@ renderAll(); connectDb(); setMode('dormant'); requestAnimationFrame(loop); boot(
   function draw(){
     cx.setTransform(dpr,0,0,dpr,0,0); cx.clearRect(0,0,innerWidth,innerHeight);
     haze+=(hazeTarget-haze)*0.04; hazeTarget=Math.max(0,hazeTarget-0.0012);   // the room fills, then slowly clears
-    if(haze>0.002){ cx.globalAlpha=1; cx.fillStyle='rgba(235,235,240,'+haze*0.55+')'; cx.fillRect(0,0,innerWidth,innerHeight) }
+    if(haze>0.002){ cx.globalAlpha=1;                        // haze is thickest at the bottom, thinning toward the top
+      const hg=cx.createLinearGradient(0,innerHeight,0,0);
+      hg.addColorStop(0,'rgba(240,240,245,'+haze*0.85+')'); hg.addColorStop(.6,'rgba(240,240,245,'+haze*0.35+')'); hg.addColorStop(1,'rgba(240,240,245,'+haze*0.08+')');
+      cx.fillStyle=hg; cx.fillRect(0,0,innerWidth,innerHeight) }
     for(const p of puffs){
       p.vx*=0.965; p.vy=p.vy*0.965-0.03;                   // drag, plus a gentle rise
       p.wob+=0.02; p.x+=p.vx+Math.sin(p.wob)*0.4; p.y+=p.vy+Math.cos(p.wob*0.8)*0.3;

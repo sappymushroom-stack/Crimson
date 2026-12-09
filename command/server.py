@@ -1821,6 +1821,14 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif path == "/tree.png":  # the dressed-up tree in the bottom-left corner
+            with open(os.path.join(COMMAND_DIR, "tree.png"), "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
         elif path == "/api/data":
             try:
                 with open(DATA_FILE, encoding="utf-8") as f:
