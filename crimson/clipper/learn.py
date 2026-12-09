@@ -1,6 +1,6 @@
 """Learning from our own results.
 
-Twice a week (user's choice, Dec 8 2026), checkup(): sync_stats() reads the views of everything we posted (the YouTube API when signed in, otherwise the
+Twice a week at 4 AM, Sundays and Wednesdays (user's choice, Dec 8 2026), checkup(): sync_stats() reads the views of everything we posted (the YouTube API when signed in, otherwise the
 public numbers on the channel page) and keeps a history in data/clipper/stats.json.
 then review() compares every video to our own median for its kind (Shorts vs long-form) once it's at
 least 2 days old. Winners and flops, with everything we know about how each was made, go to Claude, which
@@ -12,10 +12,13 @@ import re
 import statistics
 import subprocess
 import time
+from datetime import datetime
 
 from . import director, store, youtube, ytdl
 
-STATS_EVERY_H = 84   # analytics checkup twice a week (every 3.5 days)
+CHECKUP_DAYS = (6, 2)   # Sunday and Wednesday (Monday = 0)
+CHECKUP_HOUR = 4       # 4 AM
+CATCH_UP_D = 4.5        # missed one (Mac asleep)? run at the next 4 AM, any day
 REVIEW_EVERY_D = 7
 MIN_AGE_D = 2
 
@@ -92,8 +95,16 @@ def sync_stats():
     return f"Updated stats for {len(items)} videos."
 
 
-def stats_due():
-    return store.age_days(store.read(store.STATS, {}).get("synced_at")) * 24 >= STATS_EVERY_H
+def stats_due(now=None):
+    """Checkup time: 4 AM on a checkup day (once), or the first 4 AM after a missed one."""
+    now = now or datetime.now()
+    if now.hour != CHECKUP_HOUR:
+        return False
+    last = store.read(store.STATS, {}).get("synced_at")
+    age = (now - datetime.fromisoformat(last)).total_seconds() / 86400 if last else 99
+    if age < 0.5:          # already ran this morning
+        return False
+    return now.weekday() in CHECKUP_DAYS or age >= CATCH_UP_D
 
 
 def scored():
