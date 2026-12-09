@@ -61,7 +61,7 @@ DEFAULTS = {
     "hours": None,          # Shorts posting hours; None = the playbook's best hours, else 12, 17, 21
     "min_gap_hours": 2.5,
     "channel_url": "",      # your channel, e.g. https://www.youtube.com/@yourname (used to read your stats)
-    "upload": "auto",       # auto: the API when signed in, else manual. manual: always hand it to you.
+    "upload": "auto", "post_on_approve": False,       # auto: the API when signed in, else manual. manual: always hand it to you.
     "streamers": STREAMERS,
 }
 

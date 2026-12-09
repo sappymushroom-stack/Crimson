@@ -15,7 +15,10 @@
   pause | resume         stop or restart the bot
   per-day N              Shorts a day
   channel <url>          your channel (so it can read its own views)
-  upload api|manual      upload through the YouTube API, or hand each video to you
+  upload browser|api|manual   browser: Crimson uploads in its own Chrome (public right away; run login once)
+                         api: YouTube API (private until Google's audit); manual: hand each video to you
+  login                  sign in to YouTube in Crimson's uploader Chrome (once)
+  post-on-approve on|off post the moment you approve, instead of at the next posting time
   connect                sign in to YouTube (one time; see crimson/clipper/SETUP.md)
   streamers              list the streamers and where it looks for their streams
   streamer add "Name" <url> [search words] | streamer off "Name" | streamer on "Name"
@@ -94,10 +97,11 @@ def main(args):
         item = bot.show(item_id=_id(args))
         print(f"Opened {item['id']}: '{item['title']}'.\n\n{item['description']}" if item else _none(args))
     elif cmd == "approve":
-        item = bot.approve(now=False, item_id=_id(args))
+        item = bot.approve(item_id=_id(args), background=False)
         if not item:
             sys.exit(_none(args))
-        if "--now" in args:
+        if bot.post_now("--now" in args):
+            print(f"Posting '{item['title']}' ({bot.mode()} mode)...")
             bot.publish(item["id"])
             print(f"Done: '{item['title']}' ({bot.mode()} mode).")
         else:
@@ -121,6 +125,18 @@ def main(args):
     elif cmd == "channel" and args[1:2]:
         store.set_setting(channel_url=args[1].rstrip("/"))
         print("Channel set:", args[1])
+    elif cmd == "login":
+        from . import studio
+        print(studio.login())
+    elif cmd == "post-on-approve" and args[1:2] in (["on"], ["off"]):
+        store.set_setting(post_on_approve=args[1] == "on")
+        print("Post right after approval:", args[1])
+    elif cmd == "upload" and args[1:2] == ["browser"]:
+        from . import studio
+        if not studio.signed_in():
+            sys.exit("Not signed in yet. Run: crimson clips login")
+        store.set_setting(upload="browser")
+        print("Upload mode: browser (public right away).")
     elif cmd == "upload" and args[1:2] in (["api"], ["manual"]):
         store.set_setting(upload=args[1])
         print("Upload mode:", args[1], "" if args[1] == "manual" or youtube.ready() else "(connect YouTube first: crimson clips connect)")

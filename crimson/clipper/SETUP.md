@@ -1,7 +1,19 @@
 # Clipper bot: setup and day to day
 
 It works right away with no accounts: it scouts trends, finds moments, edits Shorts and the weekly long video,
-and at posting time hands each one to you (manual mode). Two optional steps make it fully hands-off.
+and posts them. Uploading (set up Dec 8 2026): Crimson uploads through YouTube Studio in its own Chrome
+window, public right away, the moment you approve a clip (post-on-approve is on).
+
+## 0. Browser uploading (done once)
+```
+crimson clips login            # sign in to YouTube in Crimson's uploader Chrome (its own profile)
+crimson clips upload browser   # use it for every post
+crimson clips post-on-approve on
+```
+The uploader Chrome uses `~/Library/Application Support/Crimson/clipper/chrome` and listens only on
+127.0.0.1:9333. If Google signs it out, posting fails with a notification: run `crimson clips login` again.
+If a post fails, `~/Library/Application Support/Crimson/clipper/work/studio-error.png` shows where it stopped.
+`crimson clips upload manual` goes back to handing videos to you.
 
 ## 1. Tell it your channel (so it can learn from your views)
 ```
@@ -21,7 +33,7 @@ That gives the weekly review exact views, likes and watch-time (% watched), whic
 
 **Uploading through the API:** Google locks videos uploaded by a new, unaudited API project to *private*.
 To post automatically, apply for the free YouTube API audit (search "YouTube API Services audit and quota
-extension form"). Once approved: `crimson clips upload api`. Until then, manual mode: at each posting time
+extension form"). Once approved: `crimson clips upload api`. (Browser uploading, step 0, avoids this.) Manual mode: at each posting time
 the video, its thumbnail and a .txt with the title/description/tags land in `~/Movies/Crimson Clips/`, the
 title and description are on your clipboard, and YouTube Studio opens. Upload, paste, done.
 
@@ -30,7 +42,7 @@ title and description are on your clipboard, and YouTube Studio opens. Upload, p
 - "Crimson, make some clips of Kai Cenat" / "make this week's long video".
 - "Crimson, turn on auto posting for clips" (stops asking). "Pause the clipper" / "resume the clipper".
 - "What's trending for the clips?" / "How's the clip channel doing?"
-- Terminal: `crimson clips status | scout | make [streamer] | long | list | show | approve [--now] | reject |
+- Terminal: `crimson clips status | scout | make [streamer] | long | list | show [id] | approve [id] [--now] | reject [id] |
   stats | learn | auto on|off | pause | resume | per-day N | streamers | streamer add "Name" <url> [search words]`
 - Weekly reports: `data/clipper/reports/`. Log: `logs/clipper.log`.
 

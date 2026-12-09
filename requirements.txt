@@ -21,3 +21,4 @@ imageio-ffmpeg>=0.5   # bundled ffmpeg for editing
 # Clipper bot (crimson/clipper/)
 yt-dlp[default]>=2026.12   # lists streams, reads YouTube's heatmap, downloads just the seconds we use
 deno>=2.0                  # the JavaScript runtime yt-dlp needs for YouTube
+playwright>=1.50           # drives YouTube Studio in Crimson's uploader Chrome (clipper/studio.py)

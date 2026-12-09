@@ -239,7 +239,10 @@ def in_background(fn, *args, announce=True):
 
 # ---------------------------------------------------------------- posting
 def mode():
-    return "api" if store.settings()["upload"] == "api" and youtube.ready() else "manual"
+    up = store.settings()["upload"]
+    if up == "api" and youtube.ready():
+        return "api"
+    return "browser" if up == "browser" else "manual"
 
 
 def publish(item_id):
@@ -253,7 +256,13 @@ def publish(item_id):
             raise RuntimeError("That video isn't waiting to be posted.")
         store.update(item_id, status="posting")
         try:
-            if mode() == "api":
+            if mode() == "browser":
+                from . import studio
+                vid, link = studio.upload(item["file"], item["title"], item["description"], thumb=item.get("thumb"),
+                                          on_step=lambda s: store.log("posting", id=item_id, step=s))
+                store.update(item_id, status="posted", video_id=vid, link=link, posted_at=store.now())
+                notify(f"Posted: {item['title']}")
+            elif mode() == "api":
                 vid, link = youtube.upload(item["file"], item["title"], item["description"], item.get("tags", []),
                                            thumb=item.get("thumb"),
                                            on_step=lambda s: store.log("posting", id=item_id, step=s))
@@ -320,13 +329,18 @@ def show(kind=None, item_id=None):
     return item
 
 
-def approve(now=False, kind=None, item_id=None):
+def post_now(now=False):
+    """Should an approval go out right away?"""
+    return now or bool(store.settings().get("post_on_approve"))
+
+
+def approve(now=False, kind=None, item_id=None, background=True):
     item = find(item_id) if item_id else waiting(kind)
     if not item:
         return None
     store.update(item["id"], status="approved", approved_at=store.now())
     store.log("approved", id=item["id"], now=now)
-    if now:
+    if background and post_now(now):
         publish_in_background(item["id"])
     return item
 
