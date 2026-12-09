@@ -413,10 +413,8 @@ def tick():
     if not _busy["making"]:
         if scout.due():
             return "scouting" if in_background(scout.scan, announce=False) else "busy"
-        if learn.stats_due():
-            _quiet(learn.sync_stats)
-        if learn.review_due() and len(learn.scored()) >= 3:
-            return "reviewing" if in_background(learn.review, announce=False) else "busy"
+        if learn.stats_due():   # once a week: read the analytics, then the review
+            return "checkup" if in_background(learn.checkup, announce=False) else "busy"
 
     q = store.queue()
     cooling = time.time() - _busy["failed_at"] < 3600

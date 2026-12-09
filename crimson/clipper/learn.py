@@ -1,8 +1,8 @@
 """Learning from our own results.
 
-Daily, sync_stats(): reads the views of everything we posted (the YouTube API when signed in, otherwise the
+Once a week (user's choice, Dec 8 2026), checkup(): sync_stats() reads the views of everything we posted (the YouTube API when signed in, otherwise the
 public numbers on the channel page) and keeps a history in data/clipper/stats.json.
-Weekly, review(): compares every video to our own median for its kind (Shorts vs long-form) once it's at
+then review() compares every video to our own median for its kind (Shorts vs long-form) once it's at
 least 2 days old. Winners and flops, with everything we know about how each was made, go to Claude, which
 rewrites the playbook (what works, what to fix, streamer weights, best hours, one experiment for next week).
 The director reads that playbook before every edit, and the scheduler uses its hours and weights.
@@ -15,7 +15,7 @@ import time
 
 from . import director, store, youtube, ytdl
 
-STATS_EVERY_H = 20
+STATS_EVERY_H = 7 * 24   # one analytics checkup a week
 REVIEW_EVERY_D = 7
 MIN_AGE_D = 2
 
@@ -132,11 +132,21 @@ def _row(i):
     return row
 
 
-def review(force=False):
+def checkup():
+    """The weekly analytics checkup: read the numbers once, then review if enough videos are old enough."""
+    sync_stats()
+    if len(scored()) >= 3:
+        return review(force=True, sync=False)
+    store.log("checkup", judged=len(scored()))
+    return "Stats updated; not enough videos old enough to judge yet."
+
+
+def review(force=False, sync=True):
     """The weekly review. Returns a short summary for Crimson to say."""
     if not force and not review_due():
         return "Not time for the weekly review yet."
-    sync_stats()
+    if sync:
+        sync_stats()
     items = scored()
     if len(items) < 3:
         store.log("review_skipped", judged=len(items))
