@@ -131,6 +131,8 @@ Plan the Short:
   "blur" shows the whole 16:9 frame across the middle on a blurred copy (best when the whole frame matters,
   e.g. two people far apart, gameplay, a facecam in a corner).
 - focus: for "fill", where the action is across the frame, 0.0 = left edge, 0.5 = center, 1.0 = right edge.
+  (The editor tracks the streamer's face itself and switches to facecam-over-gameplay when it sees one;
+  focus is only the fallback when no face is found.)
 - hook: on-screen text for the first 2.5s, max 6 words, UPPERCASE ok. "" if the first second speaks for itself.
 - captions: true to burn in word-by-word captions (almost always true when people talk).
 - title: the YouTube title, under 70 characters, names {streamer}. description: 1-2 lines. tags: 5-10.

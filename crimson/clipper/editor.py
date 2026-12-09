@@ -1,16 +1,19 @@
 """The editing room for clips: ffmpeg (bundled) + Whisper, borrowed from the Reels bot's editor.
 
-render_short(): 1080x1920 Short. "fill" crops the 16:9 stream around the action; "blur" keeps the whole frame
-  on a blurred copy of itself. Hook at the top, the streamer's name, and clip-channel captions: 3 words at a time,
+render_short(): 1080x1920 Short. faces.py looks for the streamer first: a big face is followed by a moving
+  crop ("track"), a facecam over gameplay becomes facecam-on-top / game-below ("split"). Otherwise Claude's
+  layout stands: "fill" crops at a fixed spot, "blur" keeps the whole frame on a blurred copy of itself. Hook at the top, the streamer's name, and clip-channel captions: 3 words at a time,
   the word being said pops in yellow.
 render_long(): 1920x1080 compilation, each moment with a label and smaller captions, joined end to end.
 thumbnail(): 1280x720 frame with big outlined text.
 """
+import re
 import subprocess
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
+from crimson.clipper import faces, store
 from crimson.reels import editor as base
 
 ffmpeg, run, probe, frame_sheet, transcribe = base.ffmpeg, base.run, base.probe, base.frame_sheet, base.transcribe
@@ -66,6 +69,46 @@ def _audio_and_encode(src_has_audio, dur, graph, out, extra_inputs=()):
                    "-movflags", "+faststart", str(out)]
 
 
+def _size(src):
+    r = subprocess.run([ffmpeg(), "-hide_banner", "-i", str(src)], capture_output=True, text=True)
+    video = next((ln for ln in r.stderr.splitlines() if "Video:" in ln), "")
+    m = re.search(r"[, ](\d{2,5})x(\d{2,5})[, \[]", video)
+    return (int(m[1]), int(m[2])) if m else (1920, 1080)
+
+
+def _even(n):
+    return max(2, int(round(n / 2)) * 2)
+
+
+def _framing(src, start, dur, layout, W, H, work, stem):
+    """Pick the crop from where the face is. Returns (layout actually used, ffmpeg video chain or None)."""
+    if layout not in ("fill", "blur"):
+        return layout, None
+    try:
+        sw, sh = _size(src)
+        fr = faces.frame(src, start, dur, sw, sh, W, H, ffmpeg())
+    except Exception as e:
+        store.log("face_tracking_failed", error=str(e)[:200])
+        return layout, None
+    store.log("framing", clip=stem, asked=layout, found=(fr or {}).get("mode"), why=(fr or {}).get("why", ""))
+    if fr and fr["mode"] == "split":
+        x, y, w = fr["face"]
+        top, bot = 700, H - 700
+        bw = _even(min(w * sw * 3.4, sw * 0.45))
+        bh = _even(bw * top / W)
+        bx = min(max(x * sw - bw / 2, 0), sw - bw)
+        by = min(max(y * sh - bh / 2 + bh * 0.12, 0), sh - bh)   # a little lower: keep the shoulders in
+        gw = _even(min(sh * W / bot, sw))
+        return "split", (f"[0:v]split[c][g];[c]crop={bw}:{bh}:{int(bx)}:{int(by)},scale={W}:{top}[cam];"
+                         f"[g]crop={gw}:{sh}:{(sw - gw) // 2}:0,scale={W}:{bot}[game];[cam][game]vstack")
+    if fr and fr["mode"] == "track" and layout == "fill":
+        scaled_w = _even(sw * H / sh)
+        cmd = work / f"{stem}.cam"
+        x0 = faces.sendcmd_file(fr["centers"], fr["win"], scaled_w, W, cmd)
+        return "track", f"[0:v]scale={scaled_w}:{H},sendcmd=f={cmd.name},crop@cam={W}:{H}:{x0}:0"
+    return layout, None
+
+
 def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transcript=(), captions=True,
                  streamer=""):
     W, H = 1080, 1920
@@ -88,7 +131,10 @@ def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transc
         lines += _caption_lines(transcript, start, end, "Cap", not_before=2.6 if hook else 0.0)
     subs.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    if layout == "blur":
+    used, video = _framing(src, start, dur, layout, W, H, work, Path(out).stem)
+    if video:
+        pass
+    elif layout == "blur":
         fill = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
         video = (f"[0:v]split[a][b];[a]{fill},boxblur=28:2,eq=brightness=-0.08[bg];[b]scale={W}:-2[fg];"
                  f"[bg][fg]overlay=(W-w)/2:(H-h)/2-120")
@@ -98,7 +144,7 @@ def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transc
     graph = (video + f",setsar=1,fps=30[base];[base]ass={subs.name}:fontsdir={FONT_DIR},format=yuv420p[v]")
     args = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(src)]
     run(args + _audio_and_encode(info["audio"], dur, graph, out), cwd=str(work))
-    return {"start": start, "end": end, "seconds": round(dur, 1)}
+    return {"start": start, "end": end, "seconds": round(dur, 1), "layout": used}
 
 
 def render_piece(src, out, start, end, label="", transcript=(), streamer=""):
