@@ -5,9 +5,10 @@
   make [streamer]        mine a fresh stream and make up to 3 Shorts now (takes a while)
   long                   build this week's long-form video now
   list                   the queue
-  show                   open the next video waiting for your OK in QuickTime
-  approve [--now]        OK it (posts at the next posting time, or right away with --now)
-  reject                 turn it down
+  show [id]              open a clip in QuickTime (no id: the next one waiting for your OK)
+  approve [id] [--now]   OK it (posts at the next posting time, or right away with --now)
+  reject [id]            turn it down
+                         ids come from 'list'; the end is enough: 'show 1' = 20261208-141411-1
   stats                  refresh our view counts now
   learn                  run the weekly review now
   auto on|off            post on its own / ask first
@@ -23,6 +24,15 @@
 import sys
 
 from . import bot, learn, scout, store, youtube
+
+
+def _id(args):
+    rest = [a for a in args[1:] if not a.startswith("--")]
+    return rest[0] if rest else None
+
+
+def _none(args):
+    return f"No waiting clip with id '{_id(args)}'. See 'crimson clips list'." if _id(args) else "Nothing waiting."
 
 
 def _streamer(args):
@@ -70,20 +80,20 @@ def main(args):
             v = f", {i['views']:,} views" if i.get("views") is not None else ""
             print(f"{i['status']:<12} {i.get('kind', ''):<5} {i['id']:<22} {i['title'][:60]}{v}")
     elif cmd == "show":
-        item = bot.show()
-        print(f"Opened '{item['title']}'.\n\n{item['description']}" if item else "Nothing waiting.")
+        item = bot.show(item_id=_id(args))
+        print(f"Opened {item['id']}: '{item['title']}'.\n\n{item['description']}" if item else _none(args))
     elif cmd == "approve":
-        item = bot.approve(now=False)
+        item = bot.approve(now=False, item_id=_id(args))
         if not item:
-            sys.exit("Nothing waiting.")
+            sys.exit(_none(args))
         if "--now" in args:
             bot.publish(item["id"])
             print(f"Done: '{item['title']}' ({bot.mode()} mode).")
         else:
-            print(f"Approved '{item['title']}'. It goes out at the next posting time.")
+            print(f"Approved {item['id']}: '{item['title']}'. It goes out at the next posting time.")
     elif cmd == "reject":
-        item = bot.reject()
-        print(f"Turned down '{item['title']}'." if item else "Nothing waiting.")
+        item = bot.reject(item_id=_id(args))
+        print(f"Turned down {item['id']}: '{item['title']}'." if item else _none(args))
     elif cmd == "stats":
         print(learn.sync_stats())
     elif cmd == "learn":

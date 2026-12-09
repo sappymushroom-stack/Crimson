@@ -289,15 +289,29 @@ def waiting(kind=None):
     return store.first("ready", kind)
 
 
-def show(kind=None):
-    item = waiting(kind) or store.first("approved", kind)
+def find(item_id, statuses=("ready",)):
+    """A queue item by its id, or by the end of it ("1" or "141411-1" for 20261208-141411-1)."""
+    item_id = str(item_id).strip()
+    items = [i for i in store.queue() if i["status"] in statuses]
+    exact = [i for i in items if i["id"] == item_id]
+    ends = [i for i in items if i["id"].endswith(item_id) and i["id"][-len(item_id) - 1:-len(item_id)] in ("-", "")]
+    if exact or len(ends) == 1:
+        return (exact or ends)[0]
+    if len(ends) > 1:
+        raise ValueError(f"'{item_id}' matches {len(ends)} clips; use the full id from 'crimson clips list'.")
+    return None
+
+
+def show(kind=None, item_id=None):
+    item = (find(item_id, ("ready", "approved")) if item_id
+            else waiting(kind) or store.first("approved", kind))
     if item:
         subprocess.Popen(["open", "-a", "QuickTime Player", item["file"]])
     return item
 
 
-def approve(now=False, kind=None):
-    item = waiting(kind)
+def approve(now=False, kind=None, item_id=None):
+    item = find(item_id) if item_id else waiting(kind)
     if not item:
         return None
     store.update(item["id"], status="approved", approved_at=store.now())
@@ -307,8 +321,8 @@ def approve(now=False, kind=None):
     return item
 
 
-def reject(kind=None):
-    item = waiting(kind)
+def reject(kind=None, item_id=None):
+    item = find(item_id, ("ready", "approved")) if item_id else waiting(kind)
     if not item:
         return None
     store.update(item["id"], status="rejected")

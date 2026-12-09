@@ -1405,17 +1405,17 @@ def do_clips(kind, a):
         started = clips_bot.in_background(clips_bot.make_shorts, who)
         return 200, {"ok": True, "message": "Going through a fresh stream for clips. I'll ping you when they're ready." if started else "Already working on one."}
     if kind == "clip_show":
-        item = clips_bot.show(want)
+        item = clips_bot.show(want, item_id=a.get("id"))
         if not item:
             return 200, {"ok": True, "message": "No clip is waiting right now."}
         return 200, {"ok": True, "message": f"Here's '{item['title']}', {item['seconds']:.0f} seconds. {item.get('why', '')}"}
     if kind == "clip_approve":
-        item = clips_bot.approve(now=bool(a.get("now")), kind=want)
+        item = clips_bot.approve(now=bool(a.get("now")), kind=want, item_id=a.get("id"))
         if not item:
             return 200, {"ok": True, "message": "Nothing is waiting for your OK."}
         return 200, {"ok": True, "message": f"Posting '{item['title']}' now." if a.get("now") else f"'{item['title']}' goes out at the next posting time."}
     if kind == "clip_reject":
-        item = clips_bot.reject(want)
+        item = clips_bot.reject(want, item_id=a.get("id"))
         return 200, {"ok": True, "message": f"Scrapped '{item['title']}'." if item else "Nothing is waiting."}
     if kind == "clips_auto":
         on = bool(a.get("on"))
