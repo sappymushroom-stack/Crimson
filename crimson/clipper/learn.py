@@ -1,6 +1,6 @@
 """Learning from our own results.
 
-Once a week (user's choice, Dec 8 2026), checkup(): sync_stats() reads the views of everything we posted (the YouTube API when signed in, otherwise the
+Twice a week (user's choice, Dec 8 2026), checkup(): sync_stats() reads the views of everything we posted (the YouTube API when signed in, otherwise the
 public numbers on the channel page) and keeps a history in data/clipper/stats.json.
 then review() compares every video to our own median for its kind (Shorts vs long-form) once it's at
 least 2 days old. Winners and flops, with everything we know about how each was made, go to Claude, which
@@ -15,7 +15,7 @@ import time
 
 from . import director, store, youtube, ytdl
 
-STATS_EVERY_H = 7 * 24   # one analytics checkup a week
+STATS_EVERY_H = 84   # analytics checkup twice a week (every 3.5 days)
 REVIEW_EVERY_D = 7
 MIN_AGE_D = 2
 
@@ -133,7 +133,7 @@ def _row(i):
 
 
 def checkup():
-    """The weekly analytics checkup: read the numbers once, then review if enough videos are old enough."""
+    """The twice-a-week analytics checkup: read the numbers once, then review if enough videos are old enough."""
     sync_stats()
     if len(scored()) >= 3:
         return review(force=True, sync=False)
