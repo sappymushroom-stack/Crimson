@@ -206,8 +206,39 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
   color:#ff4f6a;text-shadow:0 0 10px rgba(255,45,63,.9),0 0 26px rgba(255,45,63,.6),0 0 52px rgba(255,140,60,.35);
   animation:treeName 3.2s ease-in-out infinite}
 @keyframes treeName{50%{text-shadow:0 0 14px rgba(255,79,106,1),0 0 36px rgba(255,45,63,.8),0 0 70px rgba(255,140,60,.5)}}
+/* FLIP button: John tree crouches, backflips (rotateX), lands, then spins 360 around his vertical axis (rotateY).
+   Every keyframe lists the same transforms in the same order so the browser blends them smoothly. */
+.tree-spot{perspective:900px}
+.corner-tree.flipping{transform-origin:50% 60%;animation:treeFlip 2.6s cubic-bezier(.45,.05,.35,1) both}
+@keyframes treeFlip{
+  0%  {transform:translateX(-50%) translateY(0)    rotateX(0)      rotateY(0)      scaleY(1)}
+  12% {transform:translateX(-50%) translateY(5%)   rotateX(0)      rotateY(0)      scaleY(.88)}
+  30% {transform:translateX(-50%) translateY(-42%) rotateX(180deg) rotateY(0)      scaleY(1.04)}
+  48% {transform:translateX(-50%) translateY(0)    rotateX(360deg) rotateY(0)      scaleY(1)}
+  54% {transform:translateX(-50%) translateY(3%)   rotateX(360deg) rotateY(0)      scaleY(.93)}
+  60% {transform:translateX(-50%) translateY(0)    rotateX(360deg) rotateY(0)      scaleY(1)}
+  100%{transform:translateX(-50%) translateY(0)    rotateX(360deg) rotateY(360deg) scaleY(1)}}
+.tree-flip-btn{position:absolute;left:100%;bottom:14px;margin-left:6px;pointer-events:auto;cursor:pointer;
+  font-family:var(--display);font-weight:700;font-size:14px;letter-spacing:.2em;color:#fff;padding:.55em .8em .55em 1em;
+  border-radius:10px;border:1.5px solid var(--red);background:rgba(255,45,63,.14);
+  box-shadow:0 0 14px rgba(255,45,63,.45);transition:transform .12s,background .15s}
+.tree-flip-btn:hover{background:rgba(255,45,63,.3);transform:translateY(-2px)}
+.tree-flip-btn:active{transform:scale(.94)}
+.tree-flip-btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
 </style>
-<div class="tree-spot" aria-hidden="true"><span class="tree-name">JOHN TREE</span><img class="corner-tree" src="/tree.png" alt=""></div>
+<div class="tree-spot"><span class="tree-name" aria-hidden="true">JOHN TREE</span><img class="corner-tree" id="johnTree" src="/tree.png" alt=""><button type="button" class="tree-flip-btn" id="treeFlipBtn" aria-label="Make John tree do a backflip and a spin">FLIP</button></div>
+<script>
+/* FLIP: replays the backflip + spin each press (ignored while one is still going). Reduce Motion turns it off. */
+(()=>{
+  const tree=document.getElementById('johnTree'), btn=document.getElementById('treeFlipBtn');
+  btn.addEventListener('click',()=>{
+    if(tree.classList.contains('flipping')) return;
+    tree.classList.add('flipping');
+    tree.addEventListener('animationend',()=>tree.classList.remove('flipping'),{once:true});
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches) tree.classList.remove('flipping');
+  });
+})();
+</script>
 <button type="button" class="vape-callout" id="vapeBtn" aria-label="Blow vape smoke">VAPE</button>
 
 <div id="boot" aria-live="polite">
