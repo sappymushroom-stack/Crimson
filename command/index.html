@@ -2,7 +2,7 @@
 <title>Crimson Command</title>
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&family=Bungee+Shade&display=swap">
 <style>
 /* Layout: full-screen HUD. Left rail = agent roster, center = reactor core + assistant console, right = agent detail + builds. Single dark look by design. */
 :root{
@@ -196,11 +196,18 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 .vape-callout:active{transform:scale(.94)}
 .vape-callout:focus-visible{outline:3px solid #5ff2e8;outline-offset:4px}
 /* the tree (Dec 8 2026): Brodie's dressed-up Christmas tree, cut out, pinned bottom-left; clicks pass through it */
-.corner-tree{position:fixed;left:max(12px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom));z-index:5;
-  height:clamp(140px,30vh,340px);width:auto;pointer-events:none;user-select:none;
+/* "John tree": its name in big glowing letters, stacked behind the tree so it peeks out on both sides */
+.tree-spot{position:fixed;left:max(30px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom));z-index:5;
+  --h:clamp(190px,37vh,440px);height:var(--h);width:calc(var(--h)*.62);pointer-events:none;user-select:none}
+.corner-tree{position:absolute;left:50%;bottom:0;transform:translateX(-50%);height:100%;width:auto;z-index:2;
   filter:drop-shadow(0 0 18px rgba(255,45,63,.35)) drop-shadow(0 6px 10px rgba(0,0,0,.6))}
+.tree-name{position:absolute;left:50%;top:30%;z-index:1;transform:translateX(-50%) rotate(-7deg);
+  font-family:"Bungee Shade",var(--display);font-size:calc(var(--h)*.2);line-height:.9;text-align:center;white-space:nowrap;
+  color:#ff4f6a;text-shadow:0 0 10px rgba(255,45,63,.9),0 0 26px rgba(255,45,63,.6),0 0 52px rgba(255,140,60,.35);
+  animation:treeName 3.2s ease-in-out infinite}
+@keyframes treeName{50%{text-shadow:0 0 14px rgba(255,79,106,1),0 0 36px rgba(255,45,63,.8),0 0 70px rgba(255,140,60,.5)}}
 </style>
-<img class="corner-tree" src="/tree.png" alt="">
+<div class="tree-spot" aria-hidden="true"><span class="tree-name">JOHN<br>TREE</span><img class="corner-tree" src="/tree.png" alt=""></div>
 <button type="button" class="vape-callout" id="vapeBtn" aria-label="Blow vape smoke">VAPE</button>
 
 <div id="boot" aria-live="polite">
