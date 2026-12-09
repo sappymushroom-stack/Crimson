@@ -199,55 +199,75 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 /* "John tree": its name in big glowing letters, right above the tree */
 .tree-spot{position:fixed;left:max(30px,env(safe-area-inset-left));bottom:env(safe-area-inset-bottom);z-index:5;
   --h:clamp(215px,41.8vh,497px);height:var(--h);width:calc(var(--h)*.62);pointer-events:none;user-select:none}
-.corner-tree{position:absolute;left:50%;bottom:0;transform:translateX(-50%);height:100%;width:auto;z-index:2;
+.tree-body{position:absolute;left:50%;bottom:0;transform:translateX(-50%);height:100%;aspect-ratio:834/1851;z-index:2}
+.corner-tree{display:block;width:100%;height:100%;
   filter:drop-shadow(0 0 18px rgba(255,45,63,.35)) drop-shadow(0 6px 10px rgba(0,0,0,.6))}
 .tree-name{position:absolute;left:0;bottom:100%;margin-bottom:-16px;z-index:3;transform:rotate(-3deg);transform-origin:left bottom;
   font-family:"Bungee Shade",var(--display);font-size:calc(var(--h)*.095);line-height:1;text-align:center;white-space:nowrap;
   color:#ff4f6a;text-shadow:0 0 10px rgba(255,45,63,.9),0 0 26px rgba(255,45,63,.6),0 0 52px rgba(255,140,60,.35);
   animation:treeName 3.2s ease-in-out infinite}
 @keyframes treeName{50%{text-shadow:0 0 14px rgba(255,79,106,1),0 0 36px rgba(255,45,63,.8),0 0 70px rgba(255,140,60,.5)}}
-/* FLIP button: John tree crouches, backflips (rotateX), lands, then spins 360 around his vertical axis (rotateY).
-   Every keyframe lists the same transforms in the same order so the browser blends them smoothly. */
+/* FLIP button: one backflip per press. John tree crouches, jumps, backflips (rotateX), lands with a squish,
+   and cartoon eyes pop out of his sunglasses while he's in the air. Every keyframe lists the same transforms
+   in the same order so the browser blends them smoothly. */
 .tree-spot{perspective:900px}
-.corner-tree.flipping{transform-origin:50% 60%;animation:treeFlip 2.6s cubic-bezier(.45,.05,.35,1) infinite both}
+.tree-body.flipping{transform-origin:50% 60%;animation:treeFlip 1.8s cubic-bezier(.45,.05,.35,1) both}
 @keyframes treeFlip{
-  0%  {transform:translateX(-50%) translateY(0)    rotateX(0)      rotateY(0)      scaleY(1)}
-  12% {transform:translateX(-50%) translateY(5%)   rotateX(0)      rotateY(0)      scaleY(.88)}
-  30% {transform:translateX(-50%) translateY(-42%) rotateX(180deg) rotateY(0)      scaleY(1.04)}
-  48% {transform:translateX(-50%) translateY(0)    rotateX(360deg) rotateY(0)      scaleY(1)}
-  54% {transform:translateX(-50%) translateY(3%)   rotateX(360deg) rotateY(0)      scaleY(.93)}
-  60% {transform:translateX(-50%) translateY(0)    rotateX(360deg) rotateY(0)      scaleY(1)}
-  100%{transform:translateX(-50%) translateY(0)    rotateX(360deg) rotateY(360deg) scaleY(1)}}
+  0%  {transform:translateX(-50%) translateY(0)    rotateX(0)      scaleY(1)}
+  15% {transform:translateX(-50%) translateY(5%)   rotateX(0)      scaleY(.88)}
+  45% {transform:translateX(-50%) translateY(-42%) rotateX(180deg) scaleY(1.04)}
+  75% {transform:translateX(-50%) translateY(0)    rotateX(360deg) scaleY(1)}
+  85% {transform:translateX(-50%) translateY(3%)   rotateX(360deg) scaleY(.93)}
+  100%{transform:translateX(-50%) translateY(0)    rotateX(360deg) scaleY(1)}}
+/* cartoon eyes: sit on the sunglasses lenses (measured from tree.png), hidden until a flip */
+.tree-eye{position:absolute;top:18.2%;width:19%;aspect-ratio:1;border-radius:50%;z-index:3;pointer-events:none;
+  background:radial-gradient(circle at 38% 32%,#fff 0 55%,#e8e8e8 80%,#cfcfcf);border:2.5px solid #111;
+  box-shadow:0 2px 0 rgba(0,0,0,.35),0 0 10px rgba(255,255,255,.25);
+  transform:translate(-50%,-50%) scale(0)}
+.tree-eye.l{left:26.7%;--dx:-38%;--tilt:-10deg}
+.tree-eye.r{left:43.2%;--dx:38%;--tilt:10deg}
+.tree-eye i{position:absolute;left:50%;top:50%;width:44%;height:44%;margin:-22% 0 0 -22%;border-radius:50%;
+  background:radial-gradient(circle at 34% 30%,#fff 0 14%,#111 16%)}
+.tree-body.flipping .tree-eye{animation:eyePop 1.8s both}
+.tree-body.flipping .tree-eye i{animation:pupilDart 1.8s both}
+@keyframes eyePop{
+  0%,12%{transform:translate(-50%,-50%) scale(0)}
+  20% {transform:translate(calc(-50% + var(--dx)),-110%) scale(1.75) rotate(var(--tilt))}
+  25% {transform:translate(calc(-50% + var(--dx)),-95%)  scale(1.3)  rotate(calc(var(--tilt)*-1))}
+  30% {transform:translate(calc(-50% + var(--dx)),-105%) scale(1.55) rotate(var(--tilt))}
+  35%,72%{transform:translate(calc(-50% + var(--dx)),-100%) scale(1.45) rotate(0)}
+  80% {transform:translate(calc(-50% + var(--dx)),-100%) scale(1.6)}
+  90%,100%{transform:translate(-50%,-50%) scale(0)}}
+@keyframes pupilDart{
+  0%,20%{transform:translate(0,0)}
+  30%{transform:translate(45%,-40%)} 40%{transform:translate(-45%,35%)} 50%{transform:translate(40%,40%)}
+  60%{transform:translate(-40%,-45%)} 70%,100%{transform:translate(0,0)}}
 .tree-flip-btn{position:absolute;left:100%;bottom:14px;margin-left:6px;white-space:nowrap;pointer-events:auto;cursor:pointer;
   font-family:var(--display);font-weight:700;font-size:13px;letter-spacing:.12em;color:#fff;padding:.55em .7em .55em .82em;
   border-radius:10px;border:1.5px solid var(--red);background:rgba(255,45,63,.14);
   box-shadow:0 0 14px rgba(255,45,63,.45);transition:transform .12s,background .15s}
-.tree-flip-btn[aria-pressed="true"]{background:rgba(255,45,63,.38);box-shadow:0 0 22px rgba(255,45,63,.75)}
 .tree-flip-btn:hover{background:rgba(255,45,63,.3);transform:translateY(-2px)}
 .tree-flip-btn:active{transform:scale(.94)}
 .tree-flip-btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
 </style>
-<div class="tree-spot"><span class="tree-name" aria-hidden="true">JOHN TREE</span><img class="corner-tree" id="johnTree" src="/tree.png" alt=""><button type="button" class="tree-flip-btn" id="treeFlipBtn" aria-pressed="false" aria-label="John tree flips on a loop">FLIP</button></div>
+<div class="tree-spot"><span class="tree-name" aria-hidden="true">JOHN TREE</span><div class="tree-body" id="johnTree"><img class="corner-tree" src="/tree.png" alt=""><span class="tree-eye l" aria-hidden="true"><i></i></span><span class="tree-eye r" aria-hidden="true"><i></i></span></div><button type="button" class="tree-flip-btn" id="treeFlipBtn" aria-label="Make John tree do a backflip">FLIP</button></div>
 <script>
-/* FLIP is an on/off switch: John tree backflips + spins on a loop until it's pressed again.
-   On by default; the choice is saved (localStorage johnTreeFlip). Turning it off lets the current flip land first.
+/* FLIP: each press = one backflip with pop-out eyes. Pressing mid-flip queues another one right after he lands.
    Reduce Motion keeps him still. */
 (()=>{
   const tree=document.getElementById('johnTree'), btn=document.getElementById('treeFlipBtn');
   const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let on=false;
-  function set(v){
-    on=v; btn.setAttribute('aria-pressed',String(v)); btn.textContent=v?'FLIP: ON':'FLIP: OFF';
-    localStorage.setItem('johnTreeFlip',v?'on':'off');
+  let queued=0;
+  function flip(){ tree.classList.remove('flipping'); void tree.offsetWidth; tree.classList.add('flipping'); }
+  tree.addEventListener('animationend',e=>{
+    if(e.target!==tree) return;            // ignore the eyes' own animations
+    tree.classList.remove('flipping');
+    if(queued>0){ queued--; flip(); }
+  });
+  btn.addEventListener('click',()=>{
     if(calm) return;
-    if(v){ tree.classList.add('flipping'); }
-    else if(tree.classList.contains('flipping')){
-      // stop at the end of this flip so he lands instead of snapping back
-      tree.addEventListener('animationiteration',()=>{ if(!on) tree.classList.remove('flipping'); },{once:true});
-    }
-  }
-  btn.addEventListener('click',()=>set(!on));
-  set(localStorage.getItem('johnTreeFlip')!=='off');
+    if(tree.classList.contains('flipping')) queued++; else flip();
+  });
 })();
 </script>
 <button type="button" class="vape-callout" id="vapeBtn" aria-label="Blow vape smoke">VAPE</button>
