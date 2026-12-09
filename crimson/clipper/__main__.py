@@ -32,7 +32,18 @@ def _id(args):
 
 
 def _none(args):
-    return f"No waiting clip with id '{_id(args)}'. See 'crimson clips list'." if _id(args) else "Nothing waiting."
+    if not _id(args):
+        return "Nothing waiting."
+    try:
+        item = bot.find(_id(args), ("approved", "posted", "sent_manual", "rejected", "failed"))
+    except ValueError as e:
+        return str(e)
+    said = {"approved": "is already approved; it goes out at the next posting time",
+            "posted": "is already posted", "sent_manual": "was already handed to you to upload",
+            "rejected": "was turned down", "failed": "failed to post (see logs/clipper.log)"}
+    if item:
+        return f"{item['id']} ('{item['title']}') {said.get(item['status'], 'is ' + item['status'])}."
+    return f"No clip with id '{_id(args)}'. See 'crimson clips list'."
 
 
 def _streamer(args):
