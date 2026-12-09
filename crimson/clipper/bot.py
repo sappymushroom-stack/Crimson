@@ -105,6 +105,16 @@ def _make_shorts(streamer, n):
     return made
 
 
+def _hashtags(tags):
+    """Tags as hashtags with no repeats ("Kai Cenat" and "kaicenat" are the same one)."""
+    out = []
+    for t in tags:
+        h = "".join(ch for ch in str(t) if ch.isalnum()).lower()
+        if h and h != "shorts" and h not in out:
+            out.append(h)
+    return out
+
+
 def _one_short(stamp, k, name, stream, m, work, experiment):
     a, b = max(0, float(m["start"]) - 8), float(m["end"]) + 8
     src = ytdl.section(stream["url"], a, b, store.SRC / f"{stream['id']}_{int(a)}")
@@ -131,7 +141,7 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
         "id": f"{stamp}-{k}", "kind": "short", "status": "ready", "created": store.now(), "streamer": name,
         "title": str(plan.get("title", ""))[:95] or f"{name} clip", "file": str(out),
         "description": (str(plan.get("description", "")).strip() + "\n\n" + _credit(name, stream)
-                        + "\n\n#shorts " + " ".join("#" + t.replace(" ", "") for t in tags[:3])),
+                        + "\n\n#shorts " + " ".join("#" + t for t in _hashtags(tags)[:3])),
         "tags": tags, "hook": plan.get("hook", ""), "layout": plan.get("layout", "fill"),
         "captions": plan.get("captions", True), "what": m.get("what", ""), "trend": m.get("trend", ""),
         "score": plan.get("score"), "why": plan.get("why", ""), "experiment": experiment,
