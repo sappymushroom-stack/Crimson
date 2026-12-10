@@ -82,13 +82,19 @@ def _windows_text(windows):
     return "\n\n".join(rows)
 
 
+def rules(streamer):
+    """Extra rules for this streamer (e.g. a clipping campaign's requirements), from settings.json."""
+    r = store.settings()["streamers"].get(streamer, {}).get("rules", "")
+    return f"\nRULES FOR {streamer.upper()} CLIPS (a paid clipping campaign; breaking one gets the clip rejected):\n{r}\n" if r else ""
+
+
 def pick_moments(streamer, stream, windows, folder, n=3):
     """Text-only pass: which windows hold real clips, and roughly where."""
     prompt = f"""You run a YouTube Shorts clip channel. You're going through a {streamer} stream to find clips.
 Stream: "{stream['title']}" ({stream['duration'] / 3600:.1f} hours).
 
 {STYLE}
-
+{rules(streamer)}
 WHAT WORKS ON OUR CHANNEL (our own results; follow this over general advice):
 {playbook()}
 
@@ -115,7 +121,7 @@ def plan_short(streamer, clip, folder, experiment=""):
     prompt = f"""You're editing a YouTube Short from a {streamer} stream for a clip channel.
 
 {STYLE}
-
+{rules(streamer)}
 WHAT WORKS ON OUR CHANNEL:
 {playbook()}
 

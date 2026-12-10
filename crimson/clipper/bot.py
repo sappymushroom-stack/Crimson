@@ -289,6 +289,7 @@ def publish(item_id):
                                           on_step=lambda s: store.log("posting", id=item_id, step=s))
                 store.update(item_id, status="posted", video_id=vid, link=link, posted_at=store.now())
                 notify(f"Posted: {item['title']}")
+                _campaign_submit(item, link)
             elif mode() == "api":
                 vid, link = youtube.upload(item["file"], item["title"], item["description"], item.get("tags", []),
                                            thumb=item.get("thumb"),
@@ -324,6 +325,26 @@ def _hand_off(item):
     subprocess.Popen(["open", "-R", f"{base}.mp4"])
     subprocess.Popen(["open", "https://studio.youtube.com"])
     return store.MANUAL_DIR
+
+
+def _campaign_submit(item, link):
+    """Clipping campaigns pay per view but only take links submitted within 30 minutes of posting."""
+    cfg = store.settings()["streamers"].get(item.get("streamer"), {}).get("whop")
+    if not cfg or not link:
+        return
+    from . import whop
+    for attempt in range(2):
+        try:
+            r = whop.submit(link, cfg)
+            store.update(item["id"], whop="submitted" if r["ok"] else "unconfirmed", whop_note=r.get("note", "")[:200])
+            if not r["ok"]:
+                notify(f"Check Whop: I submitted '{item['title']}' but couldn't confirm it.")
+            return
+        except Exception as e:
+            store.log("whop_submit_failed", id=item["id"], attempt=attempt + 1, error=str(e)[:300])
+            err = str(e)
+    store.update(item["id"], whop="failed", whop_note=err[:200])
+    notify(f"Whop submit failed for '{item['title']}' (30-minute window): {err[:100]}")
 
 
 def publish_in_background(item_id):
@@ -468,6 +489,9 @@ def tick():
 def _next_short(q, s):
     """Approved first (oldest first), then, in auto mode, the best-scored ready clip."""
     shorts = [i for i in q if i.get("kind") == "short"]
+    only = s.get("only_streamer") or {}   # e.g. {"date": "2026-12-10", "streamer": "TJR"}: that morning, just them
+    if only.get("date") == time.strftime("%Y-%m-%d"):
+        shorts = [i for i in shorts if i.get("streamer") == only.get("streamer")]
     approved = [i for i in shorts if i["status"] == "approved"]
     if approved:
         return approved[0]
