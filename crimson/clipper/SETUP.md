@@ -53,8 +53,11 @@ index in data/clipper/music.json); the weekly review learns which moods and genr
 - Weekly reports: `data/clipper/reports/`. Log: `logs/clipper.log`.
 
 ## The schedule (settings in data/clipper/settings.json)
-- Trend scan once a day. Stats refresh once a day. Weekly review every 7 days (once 3+ videos are 2+ days old).
-- Shorts: keeps 3 ready ahead, posts 3 a day at the playbook's best hours (12pm, 5pm, 9pm to start).
+- Trend scan once a day. Analytics checkup (stats + review) Sundays and Wednesdays at 4 AM.
+- Shorts: keeps 6 ready ahead (`stock`), posts 3 every morning at 5:30 AM (`post_time`, `per-day N`): your
+  approved clips first, then (auto mode) the best-scored ready ones. Short on stock at 5:30? The rest go out as
+  soon as they're made. Approving a clip during the day still posts it right away.
+- The Mac wakes at 3:55 AM (pmset repeat) and the bot holds off sleep until 6:10 AM.
 - Long-form: built and posted on Saturday afternoons from the week's best moments.
 
 ## Fair warning about clipping

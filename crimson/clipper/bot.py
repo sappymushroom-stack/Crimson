@@ -20,7 +20,7 @@ from pathlib import Path
 
 from . import music, director, editor, learn, moments, scout, store, youtube, ytdl
 
-_busy = {"making": False, "posting": False, "failed_at": 0, "what": ""}
+_busy = {"making": False, "posting": False, "batch": False, "failed_at": 0, "what": ""}
 _lock = threading.Lock()
 
 
@@ -405,10 +405,22 @@ def cleanup():
             shutil.rmtree(d, ignore_errors=True)
 
 
+def _stay_awake():
+    """3-6 AM: hold off idle sleep (the Mac wakes at 3:55 via pmset) through the 4 AM checkup and 5:30 posts."""
+    now = datetime.now()
+    if not 3 <= now.hour < 6 or time.time() < _busy.get("awake_until", 0):
+        return
+    secs = int((now.replace(hour=6, minute=10, second=0) - now).total_seconds())
+    subprocess.Popen(["caffeinate", "-i", "-s", "-t", str(secs)])
+    _busy["awake_until"] = time.time() + secs
+    store.log("staying_awake", until="06:10")
+
+
 def tick():
     s = store.settings()
     if not s["enabled"]:
         return "paused"
+    _stay_awake()
     _quiet(cleanup)
     if not _busy["making"]:
         if scout.due():
@@ -424,7 +436,7 @@ def tick():
     if not _busy["making"] and not cooling:
         if long_time and not _long_this_week():
             in_background(make_long)
-        elif len(shorts_ready) < s["shorts_per_day"]:
+        elif len(shorts_ready) < max(s["shorts_per_day"], s.get("stock", 6)):   # keep a few days' worth ready
             in_background(make_shorts)
 
     if _busy["posting"]:
@@ -436,25 +448,48 @@ def tick():
     if nxt and long_time and now.hour >= s["long_hour"] and not _posted_today("long"):
         publish_in_background(nxt["id"])
         return f"posting {nxt['id']}"
-    # Shorts at the posting hours.
-    due = sum(1 for h in learn.best_hours() if now.hour >= h)
-    if len(_posted_today("short")) < min(due, s["shorts_per_day"]) and _last_post_age_h() >= s["min_gap_hours"]:
-        nxt = pick("short")
-        if nxt:
-            publish_in_background(nxt["id"])
-            return f"posting {nxt['id']}"
+    # Shorts: the morning batch (user's choice: every day at 5:30 AM, at least shorts_per_day of them).
+    # If fewer were ready at 5:30, the rest go out as soon as they're made.
+    hh, mm = (int(x) for x in s.get("post_time", "05:30").split(":"))
+    left = s["shorts_per_day"] - len(_posted_today("short"))
+    if (now.hour, now.minute) >= (hh, mm) and left > 0 and not _busy["batch"] and _next_short(q, s):
+        threading.Thread(target=lambda: _quiet(_post_batch, left), daemon=True).start()
+        return f"posting {left}"
     return "ok"
 
 
+def _next_short(q, s):
+    """Approved first (oldest first), then, in auto mode, the best-scored ready clip."""
+    shorts = [i for i in q if i.get("kind") == "short"]
+    approved = [i for i in shorts if i["status"] == "approved"]
+    if approved:
+        return approved[0]
+    ready = [i for i in shorts if i["status"] == "ready"] if s["auto"] else []
+    return max(ready, key=lambda i: float(i.get("score") or 0), default=None)
+
+
+def _post_batch(n):
+    _busy["batch"] = True
+    try:
+        for _ in range(n):
+            nxt = _next_short(store.queue(), store.settings())
+            if not nxt:
+                break
+            publish(nxt["id"])
+    finally:
+        _busy["batch"] = False
+
+
 def run_forever(every=300):
-    """The server starts this in a thread."""
+    """The server starts this in a thread. Every minute around the early-morning jobs, else every 5."""
     time.sleep(120)
     while True:
         try:
             tick()
         except Exception as e:
             store.log("tick_failed", error=str(e)[:300])
-        time.sleep(every)
+        h = datetime.now().hour
+        time.sleep(60 if 2 <= h < 7 else every)
 
 
 # ---------------------------------------------------------------- for Crimson to say
@@ -465,13 +500,15 @@ def status():
     ready = [i for i in q if i["status"] == "ready"]
     approved = [i for i in q if i["status"] == "approved"]
     pb, tr = store.read(store.PLAYBOOK, {}), store.read(store.TRENDS, {})
-    hrs = ", ".join(f"{h % 12 or 12}{'am' if h < 12 else 'pm'}" for h in learn.best_hours())
+    hh, mm = (int(x) for x in s.get("post_time", "05:30").split(":"))
+    hrs = f"{hh % 12 or 12}:{mm:02d} {'AM' if hh < 12 else 'PM'} every morning"
     parts = [
         "Clipper bot is " + ("paused" if not s["enabled"] else "on") + ", "
         + ("posting on its own" if s["auto"] else "asking before each post")
         + f", {s['shorts_per_day']} Shorts a day at {hrs} and {s['long_per_week']} long video a week.",
         "Streamers: " + ", ".join(store.streamers()) + ".",
         "Uploads through the YouTube API." if mode() == "api" else
+        "Uploads itself through YouTube Studio in its own Chrome window, public right away." if mode() == "browser" else
         "MANUAL upload mode: at posting time the video lands in Movies/Crimson Clips with its title and description "
         "on the clipboard, and he uploads it in YouTube Studio" + ("" if youtube.ready() else " (YouTube isn't connected)") + ".",
         f"Posted today: {len(_posted_today('short'))} Shorts. Posted in total: {len(done)}.",
