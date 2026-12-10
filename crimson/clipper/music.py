@@ -78,7 +78,12 @@ def fetch(mood, n=PER_MOOD, genre=None):
             _filter(page, "Mood", mood)
             _filter(page, "Attribution not required", None)
             if genre in GENRES:
-                _filter(page, "Genre", genre)
+                try:
+                    _filter(page, "Genre", genre)
+                except Exception as e:   # label not found: go with mood only
+                    store.log("music_genre_filter_skipped", genre=genre, error=str(e)[:120])
+                    page.keyboard.press("Escape")
+                    page.wait_for_timeout(800)
             rows = page.locator("ytmus-library-row")
             for i in range(min(rows.count(), 40)):
                 if len(got) >= n:
