@@ -182,19 +182,6 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #toggleAdd{display:none}
-/* VAPE callout: decorative button, watermelon + aqua ice accents on the red base */
-.vape-callout{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:max(16px,env(safe-area-inset-bottom));z-index:30;cursor:pointer;user-select:none;-webkit-tap-highlight-color:transparent;transition:transform .12s;
-  font-family:var(--display);font-weight:800;font-size:clamp(28px,5vw,52px);letter-spacing:.14em;line-height:1;color:#fff;
-  padding:.38em .62em .38em .76em;border-radius:18px;border:2px solid #5ff2e8;
-  background:linear-gradient(135deg,#ff4f7b 0%,var(--red) 55%,#b3122a 100%);
-  text-shadow:0 2px 0 #7a0a1a,0 0 14px rgba(95,242,232,.65);
-  box-shadow:0 0 0 4px rgba(255,79,123,.35),0 0 26px rgba(95,242,232,.45),0 0 40px rgba(255,45,63,.5),inset 0 -6px 0 rgba(58,214,120,.55);
-  animation:vapeGlow 2.6s ease-in-out infinite}
-@keyframes vapeGlow{50%{box-shadow:0 0 0 6px rgba(255,79,123,.45),0 0 38px rgba(95,242,232,.7),0 0 56px rgba(255,45,63,.6),inset 0 -6px 0 rgba(58,214,120,.55)}}
-@media (max-width:700px){.vape-callout{border-radius:14px;border-width:2px}}
-.vape-callout:hover{transform:translateY(-2px)}
-.vape-callout:active{transform:scale(.94)}
-.vape-callout:focus-visible{outline:3px solid #5ff2e8;outline-offset:4px}
 /* the tree (Dec 8 2026): Brodie's dressed-up Christmas tree, cut out, pinned bottom-left; clicks pass through it */
 /* "John tree": its name in big glowing letters, right above the tree */
 .tree-spot{position:fixed;left:max(30px,env(safe-area-inset-left));bottom:env(safe-area-inset-bottom);z-index:5;
@@ -270,7 +257,6 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
   });
 })();
 </script>
-<button type="button" class="vape-callout" id="vapeBtn" aria-label="Blow vape smoke">VAPE</button>
 
 <div id="boot" aria-live="polite">
   <div class="boot-inner">
@@ -1337,59 +1323,6 @@ renderAll(); connectDb(); setMode('dormant'); requestAnimationFrame(loop); boot(
       cx.globalAlpha=p.life*0.85; cx.beginPath(); cx.arc(p.x,p.y,1+p.life*4,0,Math.PI*2); cx.fill() }
     pts=pts.filter(p=>p.life>0);
     if(pts.length) requestAnimationFrame(draw); else { running=false; cx.clearRect(0,0,innerWidth,innerHeight) }
-  }
-})();
-</script>
-<!-- Vape smoke: pressing the VAPE button sends a white smoke haze rising from the bottom of the screen, then it slowly clears. With Reduce Motion on, it's just a soft haze that fades in and out. -->
-<canvas id="smoke" aria-hidden="true" style="position:fixed;inset:0;width:100%;height:100%;z-index:45;pointer-events:none"></canvas>
-<script>
-(()=>{
-  const btn=document.getElementById('vapeBtn'), cv=document.getElementById('smoke'), cx=cv.getContext('2d');
-  const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let puffs=[], haze=0, hazeTarget=0, dpr=1, running=false;
-  function size(){ dpr=Math.min(devicePixelRatio||1,2); cv.width=innerWidth*dpr; cv.height=innerHeight*dpr }
-  size(); addEventListener('resize',size);
-  // one soft white blob, drawn once and stamped at any size
-  const sprite=document.createElement('canvas'); sprite.width=sprite.height=256;
-  { const g=sprite.getContext('2d'), r=g.createRadialGradient(128,128,0,128,128,128);
-    r.addColorStop(0,'rgba(255,255,255,.55)'); r.addColorStop(.45,'rgba(245,245,250,.28)'); r.addColorStop(1,'rgba(240,240,245,0)');
-    g.fillStyle=r; g.fillRect(0,0,256,256) }
-  function puff(ox,oy,power){
-    const ang=-Math.PI/2+(Math.random()-.5)*0.6;            // straight up, drifting a little side to side
-    const sp=(3+Math.random()*5)*power;
-    puffs.push({x:ox,y:oy,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp,r:20+Math.random()*30,grow:2.2+Math.random()*2.5,
-      life:1,decay:0.0035+Math.random()*0.003,rot:Math.random()*6.3,spin:(Math.random()-.5)*0.01,wob:Math.random()*6.3})
-  }
-  function start(){ if(!running){ running=true; requestAnimationFrame(draw) } }
-  btn.addEventListener('click',()=>{
-    hazeTarget=Math.min(0.5,hazeTarget+0.32);
-    if(!still){
-      let n=0; const exhale=setInterval(()=>{                  // a ~1.3 s plume welling up along the whole bottom edge
-        const power=1-n/40; for(let i=0;i<3;i++) puff(Math.random()*innerWidth,innerHeight+40,0.4+power);
-        if(++n>=40) clearInterval(exhale)
-      },32);
-    }
-    start();
-  });
-  function draw(){
-    cx.setTransform(dpr,0,0,dpr,0,0); cx.clearRect(0,0,innerWidth,innerHeight);
-    haze+=(hazeTarget-haze)*0.04; hazeTarget=Math.max(0,hazeTarget-0.0012);   // the room fills, then slowly clears
-    if(haze>0.002){ cx.globalAlpha=1;                        // haze is thickest at the bottom, thinning toward the top
-      const hg=cx.createLinearGradient(0,innerHeight,0,0);
-      hg.addColorStop(0,'rgba(240,240,245,'+haze*0.85+')'); hg.addColorStop(.6,'rgba(240,240,245,'+haze*0.35+')'); hg.addColorStop(1,'rgba(240,240,245,'+haze*0.08+')');
-      cx.fillStyle=hg; cx.fillRect(0,0,innerWidth,innerHeight) }
-    for(const p of puffs){
-      p.vx*=0.965; p.vy=p.vy*0.965-0.03;                   // drag, plus a gentle rise
-      p.wob+=0.02; p.x+=p.vx+Math.sin(p.wob)*0.4; p.y+=p.vy+Math.cos(p.wob*0.8)*0.3;
-      p.r+=p.grow; p.grow*=0.993; p.rot+=p.spin; p.life-=p.decay;
-      if(p.life<=0) continue;
-      cx.globalAlpha=Math.min(1,p.life*1.4)*Math.min(1,(1-p.life)*12)*0.75;
-      cx.save(); cx.translate(p.x,p.y); cx.rotate(p.rot); cx.scale(1.25,0.85);
-      cx.drawImage(sprite,-p.r,-p.r,p.r*2,p.r*2); cx.restore()
-    }
-    puffs=puffs.filter(p=>p.life>0);
-    if(puffs.length||haze>0.002||hazeTarget>0) requestAnimationFrame(draw);
-    else { running=false; haze=0; cx.clearRect(0,0,innerWidth,innerHeight) }
   }
 })();
 </script>
