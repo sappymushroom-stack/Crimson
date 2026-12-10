@@ -2,7 +2,7 @@
 
   status                 what it's doing, what's waiting, what's trending, the last review
   scout                  scan what's going viral this week (YouTube, Instagram if possible)
-  make [streamer]        mine a fresh stream and make up to 3 Shorts now (takes a while)
+  make [streamer] [url]  mine a fresh stream (or that video) and make up to 3 Shorts now (takes a while)
   long                   build this week's long-form video now
   list                   the queue
   show [id]              open a clip in QuickTime (no id: the next one waiting for your OK)
@@ -84,7 +84,9 @@ def main(args):
             for e in v["top"][:5]:
                 print(f"  {e['views']:>11,}  {e['title'][:80]}")
     elif cmd == "make":
-        for item in bot.make_shorts(" ".join(args[1:]) or None):
+        url = args[-1] if len(args) > 1 and args[-1].startswith("http") else None
+        who = " ".join(args[1:-1] if url else args[1:]) or None
+        for item in bot.make_shorts(who, url=url):
             print(f"Made '{item['title']}' ({item['seconds']}s, score {item.get('score')}): {item['file']}\n  {item['why']}")
     elif cmd == "long":
         item = bot.make_long()

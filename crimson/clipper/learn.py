@@ -65,8 +65,7 @@ def sync_stats():
         for vid in ids:
             try:
                 info = ytdl.info(f"https://www.youtube.com/watch?v={vid}")
-                nums[vid] = {"views": info.get("view_count"), "likes": info.get("like_count"),
-                             "comments": info.get("comment_count")}
+                nums[vid] = {"views": info.get("views"), "likes": info.get("likes"), "comments": info.get("comments")}
             except Exception as e:
                 store.log("stats_read_failed", video=vid, error=str(e)[:150])
         nums = {k: v for k, v in nums.items() if v.get("views") is not None}

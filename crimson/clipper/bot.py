@@ -58,13 +58,17 @@ def _credit(streamer, stream=None):
 
 
 # ---------------------------------------------------------------- Shorts
-def make_shorts(streamer=None, n=3):
-    """Mine one fresh stream and queue up to n Shorts from it. Returns the queued items."""
-    return _single("making Shorts", _make_shorts, streamer, n)
+def make_shorts(streamer=None, n=3, url=None):
+    """Mine one fresh stream (or the video at url) and queue up to n Shorts from it. Returns the queued items."""
+    return _single("making Shorts", _make_shorts, streamer, n, url)
 
 
-def _pick_stream(streamer):
+def _pick_stream(streamer, url=None):
     """A fresh stream: the chosen streamer first (weighted by playbook x trends), then the others."""
+    if url:
+        if not streamer:
+            raise RuntimeError("Say whose video it is: crimson clips make \"Name\" <url>")
+        return {**ytdl.info(url), "streamer": streamer}
     first = streamer or moments.choose_streamer()
     rest = [n for n in store.streamers() if n != first]
     random.shuffle(rest)
@@ -76,11 +80,11 @@ def _pick_stream(streamer):
     raise RuntimeError("No new streams to clip right now. I'll check again later.")
 
 
-def _make_shorts(streamer, n):
+def _make_shorts(streamer, n, url=None):
     stamp = time.strftime("%Y%m%d-%H%M%S")
     work = store.WORK / stamp
     work.mkdir(parents=True, exist_ok=True)
-    stream = _pick_stream(streamer)
+    stream = _pick_stream(streamer, url)
     name = stream["streamer"]
     store.log("mining", streamer=name, title=stream["title"][:80], url=stream["url"])
     wins, info, _audio = moments.scan(stream, work)
@@ -120,11 +124,12 @@ def _music_for(m):
 
 def _hashtags(tags):
     """Tags as hashtags with no repeats ("Kai Cenat" and "kaicenat" are the same one)."""
-    out = []
-    for t in tags:
-        h = "".join(ch for ch in str(t) if ch.isalnum()).lower()
-        if h and h != "shorts" and h not in out:
+    out, seen = [], set()
+    for t in tags:   # keeps the case it was given ("TJR" stays #TJR); Claude's tags come in lowercase anyway
+        h = "".join(ch for ch in str(t) if ch.isalnum())
+        if h and h.lower() != "shorts" and h.lower() not in seen:
             out.append(h)
+            seen.add(h.lower())
     return out
 
 
@@ -154,12 +159,14 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
     if track:
         music.mark_used(track["title"])
     moments.mark_used(stream["id"], a + cut["start"], a + cut["end"])
-    tags = [str(t).lstrip("#") for t in (plan.get("tags") or [])][:12]
+    fixed = [str(h).lstrip("#") for h in store.settings()["streamers"].get(name, {}).get("hashtags", [])]
+    tags = fixed + [str(t).lstrip("#") for t in (plan.get("tags") or []) if str(t).lstrip("#").lower() not in
+                    {f.lower() for f in fixed}][:12]
     item = {
         "id": f"{stamp}-{k}", "kind": "short", "status": "ready", "created": store.now(), "streamer": name,
         "title": str(plan.get("title", ""))[:95] or f"{name} clip", "file": str(out),
         "description": (str(plan.get("description", "")).strip() + "\n\n" + _credit(name, stream)
-                        + "\n\n#shorts " + " ".join("#" + t for t in _hashtags(tags)[:3])),
+                        + "\n\n#shorts " + " ".join("#" + t for t in _hashtags(fixed + tags)[:3 + len(fixed)])),
         "tags": tags, "hook": plan.get("hook", ""), "layout": plan.get("layout", "fill"),
         "captions": plan.get("captions", True), "what": m.get("what", ""), "trend": m.get("trend", ""),
         "score": plan.get("score"), "why": plan.get("why", ""), "experiment": experiment,
