@@ -64,6 +64,9 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 
 .btn{background:rgba(255,45,63,.04);border:1px solid var(--line-hot);border-radius:8px;padding:6px 12px;font-family:var(--display);font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--red-soft);transition:background .15s,color .15s}
 .btn:hover{background:rgba(255,45,63,.14);color:var(--fg)}
+#muteBtn .mute-slash{display:none}
+#muteBtn.muted{background:var(--red);color:#2a0006;border-color:var(--red);font-weight:700;box-shadow:0 0 14px rgba(255,45,63,.55)}
+#muteBtn.muted .mute-slash{display:inline}
 .btn.solid{background:var(--red);color:#2a0006;border-color:var(--red);font-weight:700}
 .btn.solid:hover{background:var(--red-soft)}
 
@@ -169,8 +172,8 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 .orbit-ctl .label{font-size:10px}
 .orbit.flat~.orbit-ctl{display:none}
 .hright{display:flex;align-items:center;gap:14px}
-#claudeBtn{display:inline-flex;align-items:center;gap:7px}
-#claudeBtn svg{width:14px;height:14px;fill:currentColor}
+#claudeBtn,#muteBtn{display:inline-flex;align-items:center;gap:7px}
+#claudeBtn svg,#muteBtn svg{width:14px;height:14px;fill:currentColor}
 
 /* quote sidebar: a new philosophical quote every time Crimson opens */
 .quote figure{margin:0}
@@ -279,6 +282,7 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
       <div class="hstat"><span class="label">Next scheduled run</span><b id="hsNext">–</b></div>
     </div>
     <div class="hright">
+      <button class="btn" id="muteBtn" type="button" aria-pressed="false" title="Stop Crimson hearing you (shortcut: M)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v7a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.9V22h2v-3.1a7 7 0 0 0 6-6.9z"/><path class="mute-slash" d="M3.3 2 2 3.3 20.7 22l1.3-1.3z"/></svg><span id="muteLabel">Mute</span></button>
       <button class="btn" id="claudeBtn" type="button" title="Open the Claude app"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l1.6 6.2L19.8 6l-4.4 4.6L22 12l-6.6 1.4 4.4 4.6-6.2-2.2L12 22l-1.6-6.2L4.2 18l4.4-4.6L2 12l6.6-1.4L4.2 6l6.2 2.2z"/></svg>Open Claude</button>
       <div id="clock">--:--:--</div>
     </div>
@@ -494,8 +498,8 @@ setInterval(()=>{$('clock').textContent=new Date().toLocaleTimeString([], {hour1
 
 /* ---------------- reactor core ---------------- */
 let mode='dormant'; // dormant | listening | awake | thinking | speaking
-const MODE_LABEL={dormant:'DORMANT',listening:'LISTENING FOR WAKE WORD',awake:'ONLINE',thinking:'THINKING',speaking:'SPEAKING',replying:'YOUR TURN — JUST ANSWER',hearing:'LISTENING — KEEP TALKING'};
-function setMode(m){mode=m;$('coreState').textContent=MODE_LABEL[m]}
+const MODE_LABEL={muted:'MUTED — NOT LISTENING',dormant:'DORMANT',listening:'LISTENING FOR WAKE WORD',awake:'ONLINE',thinking:'THINKING',speaking:'SPEAKING',replying:'YOUR TURN — JUST ANSWER',hearing:'LISTENING — KEEP TALKING'};
+function setMode(m){mode=m;$('coreState').textContent=MODE_LABEL[micMuted&&/^(awake|listening|dormant)$/.test(m)?'muted':m]}
 // The core is a nebula sphere: drifting gas clouds and three parallax layers of stars inside a glowing globe,
 // with loose star dust floating around it. Star positions and fixed gradients are built once per canvas.
 function reactorParts(x,W){
@@ -1115,12 +1119,15 @@ function makeDictation(){
   const nudge=()=>{ if(want&&!running) kick(50) };
   document.addEventListener('visibilitychange',nudge); window.addEventListener('focus',nudge); setInterval(nudge,3000);
   return {
-    start(){ want=true; if(!rec) build(); if(!running){ try{rec.start()}catch(_){ kick(500) } } return Promise.resolve() },
+    start(){ if(micMuted) return Promise.resolve();   // muted: nothing turns the mic back on until he unmutes
+      want=true; if(!rec) build(); if(!running){ try{rec.start()}catch(_){ kick(500) } } return Promise.resolve() },
     stop(){ want=false; clearTimeout(retryTimer); try{rec&&rec.stop()}catch(_){} return Promise.resolve() },
     onPartial(f){P.push(f)}, onFinal(f){F.push(f)}, onState(f){S.push(f)}
   };
 }
 let armed=false, awake=false, dict=null, micWanted=false, pausedForSpeech=false;
+// Mute (header button, the M key, or "Crimson, mute"): the mic is fully off until he unmutes. Remembered across reloads.
+let micMuted=ls.get('crimson.muted')==='1';
 const NAME='(?:crimson|krimson|crimsin|crimsen|crimpson|grimson|crimsons?)';
 const WAKE=new RegExp('\\b'+NAME+"[ ,.!']*(wake|wakeup|wake up|wakes)\\b",'i');
 let speakingSince=0, speechEndedAt=0;
@@ -1188,6 +1195,7 @@ function flush(){
   stopCollecting();
   if(!cmd){ setMode(awake?'awake':armed?'listening':'dormant'); voiceNote(''); return }
   if(SLEEP.test(cmd)) return sleep();
+  if(/^(?:please )?(?:mute|mute (?:yourself|the mic|mic)|stop listening)[.!]?$/i.test(cmd)){ log('you',cmd); return setMuted(true) }
   wake(true);
   if(HANG_UP.test(cmd)){ log('you',cmd); return hangUp() }
   if(/walk me through|briefing|brief me|run ?down of everything/i.test(cmd)) return $('briefBtn').click();
@@ -1218,6 +1226,7 @@ function onPhrase(text){
 function wire(d){
   if(!d||d._wired) return; d._wired=true;
   d.onPartial(({text})=>{
+    if(micMuted) return;   // words that arrive just after muting are dropped
     if(mode==='speaking' && cutsIn(text)) cutOff();   // stop talking the moment he says "Crimson"
     if(collecting()){ livePartial=text; showCollected(); stillTalking(); return }   // he's mid-sentence: keep waiting
     $('heard').textContent='“'+text+'”';
@@ -1225,9 +1234,10 @@ function wire(d){
     if(mode!=='speaking' && Date.now()-speechEndedAt>=1200 && hasName(text) && !WAKE.test(text) && !pendingCall){
       chime(); stopSpeaking(); wake(true); livePartial=text; collect('') }
   });
-  d.onFinal(({text})=>{ livePartial=''; onPhrase(text) });
+  d.onFinal(({text})=>{ livePartial=''; if(!micMuted) onPhrase(text) });
   d.onState(({state,reason})=>{
     armed = state==='listening';
+    if(micMuted){ $('voiceStatus').textContent='Muted'; if(mode!=='thinking'&&mode!=='speaking') setMode('muted'); return }
     $('voiceStatus').textContent = armed?'Mic live':(reason&&!/stopped/.test(reason)?'Mic off ('+reason+')':'Mic off');
     if(!armed && reason==='hidden') voiceNote('Mic paused while the page was hidden. Click anywhere to bring it back.');
     // Keep the mic on: when it drops on its own, try to reopen it (the next click anywhere also reopens it).
@@ -1265,11 +1275,31 @@ setInterval(()=>{ if(!document.hidden) tryRestartMic() },10000);
   if(booted && micWanted && !armed && dict && !pausedForSpeech){ dict.start().catch(()=>{}) }
 },true));
 $('wakeBtn').onclick=()=>{ if(awake) sleep(); else wake(false) };
-// Tapping the core (or pressing Space) opens the mic; when the mic is already on it wakes / sleeps Crimson.
-$('core').onclick=()=>{ if(!armed) startMic(); else $('wakeBtn').click() };
+function setMuted(on){
+  micMuted=on; ls.set('crimson.muted',on?'1':'0');
+  $('muteBtn').classList.toggle('muted',on); $('muteBtn').setAttribute('aria-pressed',String(on));
+  $('muteLabel').textContent=on?'Unmute':'Mute';
+  $('muteBtn').title=on?'Let Crimson hear you again (shortcut: M)':'Stop Crimson hearing you (shortcut: M)';
+  if(on){
+    stopCollecting(); pendingUntil=0; convoUntil=0;
+    if(dict) dict.stop().catch(()=>{});
+    $('voiceStatus').textContent='Muted';
+    if(mode!=='thinking'&&mode!=='speaking') setMode('muted');
+    voiceNote('Muted. Crimson can\'t hear you. Press Unmute or M to turn the mic back on.');
+  } else {
+    setMode(awake?'awake':'dormant'); $('voiceStatus').textContent='Mic off'; voiceNote('Unmuted. Say "Crimson" and ask anything.');
+    if(booted) startMic();
+  }
+}
+$('muteBtn').onclick=()=>setMuted(!micMuted);
+if(micMuted) setMuted(true);   // still muted from last time: show it
+// Tapping the core (or pressing Space) opens the mic; when the mic is already on it wakes / sleeps Crimson. While muted it unmutes.
+$('core').onclick=()=>{ if(micMuted) setMuted(false); else if(!armed) startMic(); else $('wakeBtn').click() };
 document.addEventListener('keydown',e=>{
-  if(e.code!=='Space'||e.repeat||/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName||'')) return;
-  e.preventDefault(); if(!armed) startMic(); else stopSpeaking();
+  if(e.repeat||e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA|SELECT|BUTTON/.test(document.activeElement?.tagName||'')) return;
+  if(e.code==='KeyM'){ e.preventDefault(); if(booted) setMuted(!micMuted); return }
+  if(e.code!=='Space') return;
+  e.preventDefault(); if(micMuted) setMuted(false); else if(!armed) startMic(); else stopSpeaking();
 });
 
 // One Crimson at a time: when a newer window opens, this one turns its mic off and says it can be closed.
