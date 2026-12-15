@@ -5,6 +5,7 @@
 2. On YouTube, add the "most replayed" heatmap: the parts viewers went back to.
 3. Take the ~10 hottest windows, transcribe just those with Whisper, and hand them to Claude (director.py).
 """
+import os
 import random
 import subprocess
 import time
@@ -130,7 +131,7 @@ def hot_windows(db, heatmap=(), used=(), k=WINDOWS, before=40, after=25):
 
 
 def scan(stream, work):
-    """Audio -> hot windows with transcripts. Returns (windows, info)."""
+    """Audio -> hot windows with transcripts. Returns (windows, info); the downloaded audio is deleted after."""
     info = {**stream}
     if "youtube" in (stream.get("extractor") or "").lower() or "youtu" in stream["url"]:
         try:
@@ -139,11 +140,16 @@ def scan(stream, work):
             store.log("info_failed", url=stream["url"], error=str(e))
     store.log("downloading_audio", streamer=stream["streamer"], title=stream["title"][:80])
     audio = ytdl.audio(stream["url"], store.SRC / f"{stream['id']}.audio")
-    db = loudness(audio)
-    info["duration"] = info.get("duration") or len(db)
-    used = _mined().get(stream["id"], {}).get("used", [])
-    wins = hot_windows(db, info.get("heatmap") or [], used)
-    for w in wins:
-        w["transcript"] = editor.transcribe_range(audio, w["start"], w["end"])
+    try:
+        db = loudness(audio)
+        info["duration"] = info.get("duration") or len(db)
+        used = _mined().get(stream["id"], {}).get("used", [])
+        wins = hot_windows(db, info.get("heatmap") or [], used)
+        for w in wins:
+            w["transcript"] = editor.transcribe_range(audio, w["start"], w["end"])
+    finally:
+        # The whole stream's audio (often 400 MB+) is only needed to find the moments: delete it right away.
+        if os.path.exists(audio):
+            os.remove(audio)
     store.log("scanned", streamer=stream["streamer"], id=stream["id"], windows=len(wins), seconds=len(db))
-    return wins, info, audio
+    return wins, info

@@ -524,11 +524,15 @@ def _watch_control(proc):
     result = ""
     with open(CONTROL_LOG, "a", encoding="utf-8") as log:
         for line in proc.stdout:
-            log.write(line)
-            log.flush()
             try:
                 ev = json.loads(line)
             except ValueError:
+                ev = None
+            # Screenshots come back as base64 images (about 0.5 MB each); log a note instead so the log stays small.
+            log.write(line if len(line) < 20000 else json.dumps(
+                {"type": (ev or {}).get("type"), "note": f"screenshot left out ({len(line) // 1024} KB)"}) + "\n")
+            log.flush()
+            if ev is None:
                 continue
             if ev.get("type") == "result":
                 result = str(ev.get("result") or "")

@@ -87,7 +87,7 @@ def _make_shorts(streamer, n, url=None):
     stream = _pick_stream(streamer, url)
     name = stream["streamer"]
     store.log("mining", streamer=name, title=stream["title"][:80], url=stream["url"])
-    wins, info, _audio = moments.scan(stream, work)
+    wins, info = moments.scan(stream, work)
     moments.mark_mined(stream["id"], streamer=name, title=stream["title"], url=stream["url"])
     if not wins:
         raise RuntimeError(f"Nothing stood out in {name}'s stream '{stream['title'][:50]}'.")
