@@ -250,6 +250,9 @@ Work out, from OUR numbers (not general advice), WHY the winners did well and wh
 (streamer, kind of moment, hook, first second, title style, length, framing, captions, music used or not and
 its mood/genre, posting hour) and what went wrong with the flops. Turn it into rules we can repeat. Be concrete and
 specific. Keep rules that are still working, drop ones the data contradicts. With little data, change little.
+POSTING TIME IS FIXED: the owner chose to post every day at 5:30 AM and keeps it that way. Don't suggest
+moving it or experiments about it; compare new 5:30 AM posts with other 5:30 AM posts, and find what makes a
+clip win at that hour (the clip itself: moment, hook, first second, story cards, length, music).
 Set streamer weights (0.2-3.0; higher = clip them more). Suggest ONE experiment to test next week.
 Reply with ONLY JSON:
 {{"summary": "3-4 sentences for the owner", "works": ["..."], "flops": ["..."], "fixes": ["..."],

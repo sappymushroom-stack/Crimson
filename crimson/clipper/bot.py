@@ -489,7 +489,7 @@ def tick():
             return "checkup" if in_background(learn.checkup, announce=False) else "busy"
 
     q = store.queue()
-    cooling = time.time() - _busy["failed_at"] < 3600
+    cooling = time.time() - _busy["failed_at"] < 900   # a dry stream is common now (re-mining): retry soon
     shorts_ready = [i for i in q if i.get("kind") == "short" and i["status"] in ("ready", "approved")
                     and i.get("qa_pass", True)]   # backups that failed the last check don't count as stock
     now = datetime.now()
