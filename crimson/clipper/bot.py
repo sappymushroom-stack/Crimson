@@ -90,10 +90,12 @@ def _make_shorts(streamer, n, url=None):
     wins, info = moments.scan(stream, work)
     moments.mark_mined(stream["id"], streamer=name, title=stream["title"], url=stream["url"])
     if not wins:
+        moments.mark_dry(stream["id"])
         raise RuntimeError(f"Nothing stood out in {name}'s stream '{stream['title'][:50]}'.")
     picks = director.pick_moments(name, info, wins, work, n=n)
     picks = sorted([p for p in picks if float(p.get("score", 0)) >= 6], key=lambda p: -float(p.get("score", 0)))[:n]
     if not picks:
+        moments.mark_dry(stream["id"])
         raise RuntimeError(f"Claude didn't find a clip worth posting in '{stream['title'][:50]}'.")
     experiment = store.read(store.PLAYBOOK, {}).get("experiment", "")
     made = []
@@ -107,6 +109,17 @@ def _make_shorts(streamer, n, url=None):
     if not made:
         raise RuntimeError("Every clip from that stream failed to edit. See logs/clipper.log.")
     return made
+
+
+def _qa(name, video, plan, work, k):
+    """The last check on the finished Short. If the checker itself fails, let the clip through (logged)."""
+    try:
+        cards = [c.get("at", 0) + 0.8 for c in plan.get("story") or [] if isinstance(c, dict)]
+        sheet = editor.qa_sheet(video, work / f"qa{k + 1}.jpg", extra=cards)
+        return director.qa_short(name, sheet, plan, work)
+    except Exception as e:
+        store.log("qa_failed", error=str(e)[:200])
+        return {"pass": True, "why": "check failed to run"}
 
 
 def _music_for(m):
@@ -137,7 +150,7 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
     a, b = max(0, float(m["start"]) - 8), float(m["end"]) + 8
     src = ytdl.section(stream["url"], a, b, store.SRC / f"{stream['id']}_{int(a)}")
     dur = editor.probe(src)["duration"]
-    transcript = editor.transcribe(src)
+    transcript = editor.transcribe_clip(src, name)
     clip = {"duration": dur, "transcript": transcript, "what": m.get("what", ""),
             "sheet": editor.frame_sheet(src, dur, work / f"moment{k + 1}.jpg", n=8)}
     plan = director.plan_short(name, clip, work, experiment)
@@ -150,12 +163,29 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
         return None
     out = store.OUT / f"{stamp}-{k}.mp4"
     track = _music_for(plan.get("music"))
-    cut = editor.render_short(src, out, float(plan.get("start", 0)), float(plan.get("end", 30)),
-                              layout=plan.get("layout", "fill"), focus=plan.get("focus", 0.5),
-                              hook=str(plan.get("hook", ""))[:60], transcript=transcript,
-                              captions=plan.get("captions", True) is not False, streamer=name,
-                              music=track and {"file": track["file"], "volume": track["volume"],
-                                               "start": min(track["seconds"] * 0.15, 20)})
+
+    def render(hook):
+        return editor.render_short(
+            src, out, float(plan.get("start", 0)), float(plan.get("end", 30)),
+            layout=plan.get("layout", "fill"), focus=plan.get("focus", 0.5), hook=str(hook or "")[:60],
+            transcript=transcript, captions=plan.get("captions", True) is not False, streamer=name,
+            music=track and {"file": track["file"], "volume": track["volume"], "start": min(track["seconds"] * 0.15, 20)},
+            tease=plan.get("tease"), story=plan.get("story") or [], punch=plan.get("punch") or [])
+
+    cut = render(plan.get("hook"))
+    qa = _qa(name, out, plan, work, k)
+    if not qa.get("pass") and qa.get("better_hook") and not qa.get("broken"):
+        plan["hook"] = qa["better_hook"]           # one retry with the checker's hook
+        cut = render(plan["hook"])
+        qa = _qa(name, out, plan, work, k)
+    passed = bool(qa.get("pass"))
+    if not passed:
+        store.log("short_failed_qa", title=plan.get("title", ""), qa=qa)
+        if int(qa.get("first_second") or 0) <= 3 and int(qa.get("payoff") or 0) <= 3:
+            out.unlink(missing_ok=True)       # hopeless: not even a backup
+            return None
+        # Kept as a backup: it only posts when no clip that passed is ready, so the daily 3 never run dry.
+        plan["score"] = max(1, float(plan.get("score") or 6) - 3)
     if track:
         music.mark_used(track["title"])
     moments.mark_used(stream["id"], a + cut["start"], a + cut["end"])
@@ -172,6 +202,8 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
         "score": plan.get("score"), "why": plan.get("why", ""), "experiment": experiment,
         "music": track and {k2: track[k2] for k2 in ("title", "artist", "mood", "genre", "volume")},
         "music_why": (plan.get("music") or {}).get("why", ""),
+        "story": plan.get("story") or [], "punch": plan.get("punch") or [],
+        "qa": {k2: qa.get(k2) for k2 in ("first_second", "hook", "payoff", "broken", "why")}, "qa_pass": passed,
         "stream_url": stream["url"], **cut,
     }
     store.add(item)
@@ -208,7 +240,7 @@ def _make_long():
         m = bank[idx - 1]
         # A little more room than the Short: long-form viewers like the setup.
         start, end = max(0, m["start"] - 4), m["end"] + 3
-        transcript = editor.transcribe(m["src"])
+        transcript = editor.transcribe_clip(m["src"], m["streamer"])
         piece = work / f"piece{j:02d}.mp4"
         try:
             dur = editor.render_piece(m["src"], piece, start, end, label=labels[j] if j < len(labels) else "",
@@ -458,7 +490,8 @@ def tick():
 
     q = store.queue()
     cooling = time.time() - _busy["failed_at"] < 3600
-    shorts_ready = [i for i in q if i.get("kind") == "short" and i["status"] in ("ready", "approved")]
+    shorts_ready = [i for i in q if i.get("kind") == "short" and i["status"] in ("ready", "approved")
+                    and i.get("qa_pass", True)]   # backups that failed the last check don't count as stock
     now = datetime.now()
     long_time = (s["long_per_week"] > 0 and now.weekday() == s["long_day"] and now.hour >= max(0, s["long_hour"] - 4))
     if not _busy["making"] and not cooling:
@@ -496,7 +529,8 @@ def _next_short(q, s):
     if approved:
         return approved[0]
     ready = [i for i in shorts if i["status"] == "ready"] if s["auto"] else []
-    return max(ready, key=lambda i: float(i.get("score") or 0), default=None)
+    # Clips that passed the last check first, best score first; backups only when nothing else is ready.
+    return max(ready, key=lambda i: (bool(i.get("qa_pass", True)), float(i.get("score") or 0)), default=None)
 
 
 def _post_batch(n):

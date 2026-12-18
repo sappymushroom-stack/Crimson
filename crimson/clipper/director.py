@@ -15,17 +15,28 @@ from .music import GENRES, MOODS
 
 MODEL = config.get("CRIMSON_CLIPPER_MODEL", "opus")
 
-STYLE = """HOW THE BIG CLIP CHANNELS DO IT (your starting point; the playbook below overrides it):
-- The first second IS the clip: start on the reaction, the punchline setup, or mid-chaos. No intros, no lead-in.
-- Shorts: 15-45s, one moment, ends right after the payoff (no dead air after the laugh).
-- On-screen hook for the first ~2.5s: a few punchy words that create a question ("HE DIDN'T KNOW SHE WAS LISTENING").
-- Big bold word-by-word captions in the middle-lower area; the word being said pops in yellow.
-- Titles: short, curiosity or reaction ("Speed Got CAUGHT Lying 😭"), name the streamer, no clickbait that the clip
-  doesn't pay off. One or two emojis at most.
-- What travels: big reactions, fights/arguments, celebrity or other-streamer cameos, wins/losses, pranks, wholesome
-  surprises, IRL chaos, funny lines. What doesn't: menus, waiting, quiet gameplay, inside jokes needing context.
-- Avoid clips where copyrighted music is the main thing playing (it gets claimed), slurs, gambling/casino
-  segments (YouTube limits them), and anything sexual or mocking a private person (bystanders, kids)."""
+STYLE = """HOW SHORTS GET PUSHED (research, Dec 2026, plus our own channel's numbers; the playbook below overrides it):
+- YouTube decides in the first 1-2 seconds: viewers who swipe away kill the Short. Most watch on MUTE, so the
+  first frame and the on-screen text must stop the scroll by themselves. A 0.5s pause before anything happens
+  raises swipes. Test: muted, would the first second alone make you stay?
+- COLD OPEN: open on the most striking frame of the whole moment (the reaction peak, the object, the chaos),
+  then rewind to the setup. Never build up to it.
+- HOOK TEXT on screen from frame 0: max 6 words, concrete, names the VISIBLE thing or person + a twist or
+  question it raises ("HE THOUGHT HE GOT SCAMMED 😭", "SHE MADE THIS FOR SPEED?!"). Never vague filler
+  ("WAIT FOR IT", "HE DIDN'T SEE THIS COMING", "YOU WON'T BELIEVE"). It must be paid off inside the clip.
+- ORIGINALITY (YouTube cut feed reach for re-uploaded clips on Oct 1 2026; captions and small edits don't count,
+  storytelling and commentary do): every Short needs our own layer: the cold-open structure plus 1-3 short story
+  cards in our own voice that add context or a take the footage doesn't say (the stakes, the backstory, the
+  irony, a reaction): "HE PAID $20K FOR THIS SUIT", "PLOT TWIST: IT FLIES". Never repeat the captions.
+- Something changes every 2-4 seconds: a cut, a punch-in zoom on a reaction, a story card, a caption pop.
+- 14-35s is our sweet spot (our 3 hits were 13.5-35s; everything over 40s flopped). One moment, payoff inside,
+  end ON the payoff line (no trailing laughter or dead air) so it loops.
+- What wins on our channel: a visible surprise and a big, real reaction to it (you can see the object or person
+  causing it). What flops: reflective talking with nothing to look at, staged skits, P&L talk, menus, waiting.
+- Titles: [Streamer] + one concrete thing + an emotion emoji ("Kai Cenat Found Out His Iron Man Suit Can FLY 😭").
+  No clickbait the clip doesn't pay off.
+- Avoid clips where copyrighted music is playing in the stream (Content ID), slurs, gambling/casino segments,
+  anything sexual, or mocking a private person (bystanders, kids)."""
 
 
 def ask(prompt, folder, timeout=900):
@@ -106,7 +117,8 @@ seconds into the stream):
 
 {_windows_text(windows)}
 
-Pick up to {n} moments that would make strong Shorts. Rate each 1-10 honestly for how viral it could go; only
+Favor a visible surprise with a big real reaction, something that changes on screen. Pass on talking with
+nothing to look at. Pick up to {n} moments that would make strong Shorts. Rate each 1-10 honestly for how viral it could go; only
 keep 6+. For each, give rough start/end seconds in the stream (a bit wider than the clip, it gets trimmed later).
 Note if it matches a trend above. If none are good, return an empty list.
 Reply with ONLY JSON:
@@ -133,14 +145,23 @@ Frames: read {clip['sheet'].name} (each frame is labeled with its time; the stre
 Speech: {words}
 
 Plan the Short:
-- start/end (seconds in this footage): start right on the action, end right after the payoff. 12-58s.
+- start/end (seconds in this footage): the main cut. Start right on the action (no dead air), end ON the payoff
+  line. 12-38s.
+- tease: [start, end] of 0.8-1.8s taken from the PAYOFF (the peak reaction / the most striking frame), shown
+  FIRST as a cold open before the main cut, or null if the main cut's first second is already the peak.
+- story: 1-3 story cards in our own voice, max 7 words each, UPPERCASE ok, at seconds into the FINISHED Short
+  (the tease plays first, then the main cut from its start). Context, stakes or a take the footage doesn't
+  say; never a repeat of the captions; none in the first 2.5s (the hook is there).
+- punch: up to 4 moments (seconds into the FINISHED Short) for a quick punch-in zoom: reactions, punchlines.
 - layout: "fill" crops the 16:9 stream to fill the phone screen (best when one person/face is the focus);
   "blur" shows the whole 16:9 frame across the middle on a blurred copy (best when the whole frame matters,
   e.g. two people far apart, gameplay, a facecam in a corner).
 - focus: for "fill", where the action is across the frame, 0.0 = left edge, 0.5 = center, 1.0 = right edge.
   (The editor tracks the streamer's face itself and switches to facecam-over-gameplay when it sees one;
   focus is only the fallback when no face is found.)
-- hook: on-screen text for the first 2.5s, max 6 words, UPPERCASE ok. "" if the first second speaks for itself.
+- hook: on-screen text from frame 0 to about 2.8s, max 6 words, following the hook rules above. Required.
+  On-screen text (hook, story cards) can't show emoji; put emoji in the title only. The hook must not just
+  repeat what he says in the first seconds (the captions show that): add what the footage doesn't say.
 - captions: true to burn in word-by-word captions (almost always true when people talk).
 - music: copyright-free background music from YouTube's Audio Library, mixed UNDER the stream audio (it ducks
   when people talk). Use it only when it makes the clip land harder for this audience: emotional or wholesome
@@ -153,9 +174,32 @@ Plan the Short:
 - title: the YouTube title, under 70 characters, names {streamer}. description: 1-2 lines. tags: 5-10.
 - score: 1-10, how well you think it will do. If it's not actually good, set "keep": false.
 Reply with ONLY JSON:
-{{"keep": true, "start": 0.0, "end": 30.0, "layout": "fill", "focus": 0.5, "hook": "", "captions": true,
+{{"keep": true, "start": 0.0, "end": 30.0, "tease": [31.0, 32.4], "story": [{{"at": 6.0, "text": ""}}],
+ "punch": [12.5], "layout": "fill", "focus": 0.5, "hook": "", "captions": true,
  "music": {{"use": false, "mood": "", "genre": "", "volume": "low", "why": ""}},
  "title": "", "description": "", "tags": [], "score": 7, "why": "one sentence"}}"""
+    return ask(prompt, folder)
+
+
+def qa_short(streamer, sheet, plan, folder):
+    """Look at the FINISHED Short before it can post: would it stop the scroll, does it pay off, anything broken?"""
+    prompt = f"""You're the last check before a YouTube Short from a {streamer} stream goes out. Be strict: a weak
+Short hurts the whole channel's reach. Read {sheet.name}: frames of the FINISHED video, each labeled with its
+time (the first row is the first 1.5 seconds, frame by frame).
+
+Planned hook: "{plan.get('hook', '')}". Title: "{plan.get('title', '')}". What happens: {plan.get('why', '')}
+
+{STYLE}
+
+Judge it like a viewer scrolling on mute:
+- first_second (1-10): would the first second alone stop the scroll? Is something striking on screen at once?
+- hook (1-10): is the text readable, short, concrete, about what's on screen, and paid off?
+- payoff (1-10): does the clip deliver what the hook promises, and end on it?
+- broken: anything wrong on screen (face cut off, black bars, text over the face, unreadable text, empty frame)?
+If a better hook would fix it, write it (max 6 words). pass = true only if the first second and hook are both 7+
+and nothing is broken.
+Reply with ONLY JSON:
+{{"pass": true, "first_second": 7, "hook": 7, "payoff": 7, "broken": "", "better_hook": "", "why": "one sentence"}}"""
     return ask(prompt, folder)
 
 

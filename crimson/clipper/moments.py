@@ -15,7 +15,9 @@ import numpy as np
 from . import editor, scout, store, ytdl
 
 MIN_STREAM_S = 15 * 60     # shorter videos aren't streams
-MAX_AGE_DAYS = 10
+MAX_AGE_DAYS = 21
+MAX_PASSES = 3              # a long stream holds more than 3 clips: go back for more (used moments are skipped)
+REMINE_MIN_S = 2 * 3600    # only streams this long are worth a second or third pass
 WINDOWS = 10
 
 
@@ -26,7 +28,17 @@ def _mined():
 
 def mark_mined(stream_id, **info):
     with store.locked(store.SOURCES, {}) as s:
-        s.setdefault(stream_id, {"mined_at": store.now(), "used": []}).update(info)
+        e = s.setdefault(stream_id, {"mined_at": store.now(), "used": [], "passes": 0})
+        e.update(info)
+        e["passes"] = e.get("passes", 1) + 1     # older entries (no count yet) were mined once
+        e["mined_at"] = store.now()
+
+
+def mark_dry(stream_id):
+    """Nothing good left in this stream: don't go back."""
+    with store.locked(store.SOURCES, {}) as s:
+        if stream_id in s:
+            s[stream_id]["dry"] = True
 
 
 def mark_used(stream_id, start, end):
@@ -46,23 +58,27 @@ def _age_ok(date):
 
 
 def fresh_streams(name, cfg):
-    """The streamer's recent full streams we haven't mined yet, newest first."""
-    mined, out = _mined(), []
+    """The streamer's recent full streams: unmined first (newest first), then long ones worth another pass."""
+    mined, out, again = _mined(), [], []
     for url in cfg.get("sources", []):
         try:
-            items = ytdl.listing(url, n=6)
+            items = ytdl.listing(url, n=10)
         except RuntimeError as e:
             store.log("source_list_failed", streamer=name, url=url, error=str(e))
             continue
         for e in items:
-            if e["id"] in mined or e.get("live") == "is_live" or not e["url"]:
+            if e.get("live") == "is_live" or not e["url"]:
                 continue
             if not e["duration"] or e["duration"] < MIN_STREAM_S:  # 0 = live right now or unknown
                 continue
             if not _age_ok(e["date"]):
                 continue
-            out.append({**e, "streamer": name})
-    return out
+            m = mined.get(e["id"])
+            if not m:
+                out.append({**e, "streamer": name})
+            elif not m.get("dry") and m.get("passes", 1) < MAX_PASSES and e["duration"] >= REMINE_MIN_S:
+                again.append({**e, "streamer": name})
+    return out + again
 
 
 def choose_streamer():

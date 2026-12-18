@@ -137,44 +137,131 @@ def _framing(src, start, dur, layout, W, H, work, stem):
     return layout, None
 
 
+PIECE_ENC = ["-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yuv420p", "-r", "30",
+             "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2"]
+
+
+def _frame_segment(src, a, b, layout, focus, out, has_audio, W=1080, H=1920):
+    """One stretch of the source, framed for 9:16 (face tracking / facecam split / fill / blur), no text yet."""
+    work = Path(out).parent
+    used, video = _framing(src, a, b - a, layout, W, H, work, Path(out).stem)
+    if not video:
+        if layout == "blur":
+            fill = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+            video = (f"[0:v]split[a][b];[a]{fill},boxblur=28:2,eq=brightness=-0.08[bg];[b]scale={W}:-2[fg];"
+                     f"[bg][fg]overlay=(W-w)/2:(H-h)/2-120")
+        else:  # fill: scale to the full height, crop a phone-width slice around the action
+            f = min(max(float(focus), 0.0), 1.0)
+            video = f"[0:v]scale=-2:{H},crop={W}:{H}:(iw-{W})*{f:.3f}:0"
+    graph = video + ",setsar=1,fps=30,format=yuv420p[v]"
+    args = ["-ss", f"{a:.2f}", "-t", f"{b - a:.2f}", "-i", str(src)]
+    if has_audio:
+        args += ["-filter_complex", graph, "-map", "[v]", "-map", "0:a"]
+    else:
+        args += ["-f", "lavfi", "-t", f"{b - a:.2f}", "-i", "anullsrc=r=48000:cl=stereo",
+                 "-filter_complex", graph, "-map", "[v]", "-map", "1:a"]
+    run(args + PIECE_ENC + ["-shortest", str(out)], cwd=str(work))
+    return used
+
+
+def _zoom_chain(punch, W=1080, H=1920, amount=0.12, hold=0.7):
+    """Quick punch-in zooms (snap in, hold, snap out) toward the upper third, where the face sits."""
+    if not punch:
+        return ""
+    z = "+".join(f"between(t,{p:.2f},{p + hold:.2f})" for p in punch)
+    zf = f"(1+{amount}*({z}))"
+    return (f",scale=w='2*trunc({W}*{zf}/2)':h='2*trunc({H}*{zf}/2)':eval=frame"
+            f",crop={W}:{H}:(in_w-{W})/2:(in_h-{H})*0.35")
+
+
 def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transcript=(), captions=True,
-                 streamer="", music=None):
+                 streamer="", music=None, tease=None, story=(), punch=()):
+    """The Short: [cold-open tease] + main cut, then hook, story cards, captions, punch-ins and music on top."""
     W, H = 1080, 1920
     info = probe(src)
     start = max(0.0, min(start, info["duration"] - 3))
     end = min(max(end, start + 8), info["duration"], start + 59)
     dur = end - start
     work = Path(out).parent
-    subs = work / (Path(out).stem + ".ass")
+    stem = Path(out).stem
+    segs = []
+    if tease and len(tease) == 2:
+        ta, tb = max(0.0, float(tease[0])), min(float(tease[1]), info["duration"])
+        if 0.5 <= tb - ta <= 2.2:
+            segs.append((ta, tb))
+    segs.append((start, end))
+
+    pieces, used = [], layout
+    for k, (a, b) in enumerate(segs):
+        piece = work / f"{stem}.part{k}.mp4"
+        u = _frame_segment(src, a, b, layout, focus, piece, info["audio"], W, H)
+        used = u if (a, b) == (start, end) else used
+        pieces.append(piece)
+    joined = work / f"{stem}.joined.mp4"
+    if len(pieces) > 1:
+        join(pieces, joined)
+    else:
+        pieces[0].replace(joined)
+    for pc in pieces:
+        pc.unlink(missing_ok=True)
+    offset = (segs[0][1] - segs[0][0]) if len(segs) > 1 else 0.0
+    total = offset + dur
+
+    subs = work / (stem + ".ass")
     lines = _header(W, H, [
-        f"Style: Hook,{FONT},78,&H00FFFFFF,&H00FFFFFF,&H00000000,&HC0000000,0,0,0,0,100,100,0,0,3,20,0,8,80,80,300,1",
+        f"Style: Hook,{FONT},88,&H00FFFFFF,&H00FFFFFF,&H00000000,&HD0000000,0,0,0,0,100,100,0,0,3,22,0,8,70,70,300,1",
+        f"Style: Story,{FONT},68,&H00000000,&H00000000,&H0000F0FF,&H0000F0FF,0,0,0,0,100,100,0,0,3,18,0,8,80,80,300,1",
         f"Style: Cap,{FONT},86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,8,3,2,70,70,470,1",
         f"Style: Name,{FONT},46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,1,0,1,4,2,8,60,60,190,1",
     ])
+    pop = "{\\fad(120,80)}"   # story cards fade in (scaling would re-wrap the lines)
     if streamer:
-        lines.append(f"Dialogue: 0,{_t(0)},{_t(dur)},Name,,0,0,0,,{_esc(streamer).upper()}")
-    if hook:
-        lines.append(f"Dialogue: 1,{_t(0)},{_t(min(2.6, dur))},Hook,,0,0,0,,{_esc(hook).upper()}")
+        lines.append(f"Dialogue: 0,{_t(0)},{_t(total)},Name,,0,0,0,,{_esc(streamer).upper()}")
+    if hook:  # still and full size from frame 0: any scale animation re-wraps the lines and reads as flicker
+        lines.append(f"Dialogue: 2,{_t(0)},{_t(min(2.8, total))},Hook,,0,0,0,,{_esc(_screen_text(hook)).upper()}")
+    for card in story or []:
+        try:
+            at, text = max(2.8, float(card.get("at", 0))), _screen_text(card.get("text", ""))
+        except (TypeError, ValueError, AttributeError):
+            continue
+        if text and at < total - 1:
+            lines.append(f"Dialogue: 1,{_t(at)},{_t(min(at + 2.4, total))},Story,,0,0,0,,{pop}{_esc(text).upper()}")
     if captions:
-        lines += _caption_lines(transcript, start, end, "Cap", not_before=2.6 if hook else 0.0)
+        if offset:
+            lines += [_shift(ln, 0) for ln in _caption_lines(transcript, segs[0][0], segs[0][1], "Cap")]
+        lines += [_shift(ln, offset) for ln in _caption_lines(transcript, start, end, "Cap")]
     subs.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    used, video = _framing(src, start, dur, layout, W, H, work, Path(out).stem)
-    if video:
-        pass
-    elif layout == "blur":
-        fill = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
-        video = (f"[0:v]split[a][b];[a]{fill},boxblur=28:2,eq=brightness=-0.08[bg];[b]scale={W}:-2[fg];"
-                 f"[bg][fg]overlay=(W-w)/2:(H-h)/2-120")
-    else:  # fill: scale to the full height, crop a phone-width slice around the action
-        f = min(max(float(focus), 0.0), 1.0)
-        video = f"[0:v]scale=-2:{H},crop={W}:{H}:(iw-{W})*{f:.3f}:0"
-    graph = (video + f",setsar=1,fps=30[base];[base]ass={subs.name}:fontsdir={FONT_DIR},format=yuv420p[v]")
-    args = ["-ss", f"{start:.2f}", "-t", f"{dur:.2f}", "-i", str(src)]
+    flash = (f",drawbox=x=0:y=0:w=iw:h=ih:color=white@0.85:t=fill:enable='between(t,{offset:.2f},{offset + 0.07:.2f})'"
+             if offset else "")
+    graph = (f"[0:v]null{_zoom_chain([p for p in (punch or []) if 0 <= float(p) < total - 0.3], W, H)}{flash},"
+             f"setsar=1[base];[base]ass={subs.name}:fontsdir={FONT_DIR},format=yuv420p[v]")
     if music and info["audio"]:
-        music = {**music, "gain": _music_volume(src, start, dur, music)}
-    run(args + _audio_and_encode(info["audio"], dur, graph, out, music=music), cwd=str(work))
-    return {"start": start, "end": end, "seconds": round(dur, 1), "layout": used}
+        music = {**music, "gain": _music_volume(joined, 0, total, music)}
+    run(["-i", str(joined)] + _audio_and_encode(info["audio"], total, graph, out, music=music), cwd=str(work))
+    joined.unlink(missing_ok=True)
+    return {"start": start, "end": end, "seconds": round(total, 1), "layout": used,
+            "tease": list(segs[0]) if offset else None}
+
+
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]+")
+
+
+def _screen_text(t):
+    """On-screen text: the caption font has no emoji (they show as empty boxes), so drop them."""
+    return re.sub(r"\s{2,}", " ", _EMOJI.sub("", str(t or ""))).strip()
+
+
+def _shift(line, by):
+    """Move one ASS Dialogue line later by `by` seconds."""
+    if not by:
+        return line
+    head, rest = line.split(",", 1)
+    a, b, tail = rest.split(",", 2)
+    def sec(x):
+        h, m, s2 = x.split(":")
+        return int(h) * 3600 + int(m) * 60 + float(s2)
+    return f"{head},{_t(sec(a) + by)},{_t(sec(b) + by)},{tail}"
 
 
 def render_piece(src, out, start, end, label="", transcript=(), streamer=""):
@@ -244,12 +331,25 @@ def thumbnail(src, at, text, out):
     return out
 
 
-def transcribe_range(audio, start, end):
+CAPTION_MODEL = "small.en"   # the clip's own captions: clearer than base.en, still ~20 s for a 1-minute clip
+
+
+def transcribe_clip(path, streamer=""):
+    """Captions for one downloaded moment, with the better model and the streamer's name as a spelling hint."""
+    from crimson import config
+    d = probe(path)
+    if not d["audio"]:
+        return []
+    return transcribe_range(path, 0, d["duration"], model=config.get("CLIPPER_CAPTION_MODEL", CAPTION_MODEL),
+                            hint=f"{streamer} stream, chat." if streamer else None)
+
+
+def transcribe_range(audio, start, end, model=None, hint=None):
     """Whisper on start..end seconds of a (long) audio file; times are seconds into the stream."""
     import numpy as np
     from faster_whisper import WhisperModel  # same model cache as the Reels bot
     from crimson import config
-    name = config.get("WHISPER_MODEL", "base.en")
+    name = model or config.get("WHISPER_MODEL", "base.en")
     if name not in base._whisper:
         base._whisper[name] = WhisperModel(name, device="cpu", compute_type="int8")
     pcm = subprocess.run([ffmpeg(), "-hide_banner", "-ss", f"{start:.2f}", "-t", f"{end - start:.2f}", "-i", str(audio),
@@ -257,7 +357,7 @@ def transcribe_range(audio, start, end):
     pcm = np.frombuffer(pcm, dtype=np.float32)
     if pcm.size < 16000:
         return []
-    segs, _ = base._whisper[name].transcribe(pcm, word_timestamps=True, vad_filter=True)
+    segs, _ = base._whisper[name].transcribe(pcm, word_timestamps=True, vad_filter=True, initial_prompt=hint)
     out = []
     for s in segs:
         if s.no_speech_prob > 0.7 or not s.text.strip():
@@ -265,3 +365,29 @@ def transcribe_range(audio, start, end):
         out.append({"start": start + float(s.start), "end": start + float(s.end), "text": s.text.strip(),
                     "words": [(start + float(w.start), start + float(w.end), w.word.strip()) for w in (s.words or [])]})
     return out
+
+
+def qa_sheet(video, out, extra=()):
+    """Frames of a finished Short for the last check: 0-1.5s frame by frame (row 1), then the rest (story cards
+    included, via `extra` times) spread out, ending on the last frame."""
+    d = probe(video)["duration"]
+    rest = sorted({round(min(float(t), d - 0.4), 1) for t in extra if 1.6 < float(t) < d}
+                  | {round(1.5 + (d - 1.8) * k / 6, 1) for k in range(1, 6)})
+    while len(rest) > 5:  # keep 5: the extra times first, then the even spread
+        spread = [t for t in rest if t not in {round(float(x), 1) for x in extra}]
+        rest.remove(spread[len(spread) // 2] if spread else rest[-1])
+    times = [0.0, 0.3, 0.6, 0.9, 1.2, 1.5] + rest + [max(d - 0.3, 0)]
+    tiles = []
+    for t in times:
+        f = Path(out).with_suffix(f".{len(tiles)}.jpg")
+        run(["-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=270:480", str(f)])
+        img = Image.open(f).convert("RGB")
+        ImageDraw.Draw(img).text((8, 8), f"{t:.1f}s", font=_font(26), fill=(255, 255, 0), stroke_width=3,
+                                 stroke_fill=(0, 0, 0))
+        tiles.append(img)
+        f.unlink()
+    sheet = Image.new("RGB", (270 * 6, 480 * 2), (0, 0, 0))
+    for i, img in enumerate(tiles):
+        sheet.paste(img, ((i % 6) * 270, (i // 6) * 480))
+    sheet.save(out, quality=88)
+    return Path(out)

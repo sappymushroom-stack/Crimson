@@ -132,6 +132,11 @@ def _row(i):
     if i["kind"] == "short":
         m = i.get("music")
         bits.append(f"music: {m['mood']} {m['genre']} ({m['title']}, {m['volume']})" if m else "music: none")
+        bits.append("cold open: yes" if i.get("tease") else "cold open: no")
+        if i.get("story"):
+            bits.append("story cards: " + " / ".join(str(c.get("text", "")) for c in i["story"] if isinstance(c, dict)))
+        if i.get("qa"):
+            bits.append(f"our check: first second {i['qa'].get('first_second')}, hook {i['qa'].get('hook')}")
         bits += [f"hook \"{i.get('hook', '')}\"", f"framing {i.get('layout')}", f"captions {i.get('captions')}",
                  f"moment: {i.get('what', '')}", f"our predicted score {i.get('score', '?')}"]
     if i.get("experiment"):

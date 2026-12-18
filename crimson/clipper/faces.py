@@ -46,6 +46,12 @@ def _samples(src, start, dur, ffmpeg):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def _star(f):
+    """Who the camera is on: big AND near the middle (IRL camera operators keep the streamer centered;
+    a big face at the edge is usually security or a passer-by)."""
+    return f[2] * (1.2 - abs(f[0] - 0.5))
+
+
 def _main_face(samples):
     """Follow one person: stick with the face nearest the last one, otherwise take the biggest."""
     picked, last = [], None
@@ -55,9 +61,9 @@ def _main_face(samples):
             continue
         if last is not None:
             near = min(faces, key=lambda f: abs(f[0] - last[0]))
-            face = near if abs(near[0] - last[0]) < 0.15 else max(faces, key=lambda f: f[2])
+            face = near if abs(near[0] - last[0]) < 0.15 else max(faces, key=_star)
         else:
-            face = max(faces, key=lambda f: f[2])
+            face = max(faces, key=_star)
         picked.append((t, face))
         last = face
     return picked
@@ -97,6 +103,16 @@ def frame(src, start, dur, src_w, src_h, out_w=1080, out_h=1920, ffmpeg="ffmpeg"
     if biggest:   # drop faces far smaller than the main one (a facecam in the corner, people in the background)
         floor = statistics.median(biggest) * 0.45
         samples = [(t, [f for f in fs if f[2] >= floor]) for t, fs in samples]
+    win = (out_w / out_h) / (src_w / src_h)            # crop width as a share of the source width
+    if dur < 2.5:   # a cold-open tease: too short to follow anyone; hold one still shot on everyone in it
+        xs = [f[0] for _, fs in samples for f in fs]
+        if not xs:
+            return {"mode": None, "why": "no face in the tease"}
+        lo, hi = min(xs), max(xs)
+        cx = (lo + hi) / 2 if hi - lo < win * 0.8 else statistics.median(xs)
+        cx = min(max(cx, win / 2), 1 - win / 2)
+        return {"mode": "track", "centers": [cx] * (int(dur * FPS) + 1), "win": win,
+                "why": f"still shot on {len(xs)} faces"}
     picked = _main_face(samples)
     seen = [f for _, f in picked if f]
     if len(seen) < 0.4 * len(picked):
@@ -105,7 +121,6 @@ def frame(src, start, dur, src_w, src_h, out_w=1080, out_h=1920, ffmpeg="ffmpeg"
     x = statistics.median(f[0] for f in seen)
     y = statistics.median(f[1] for f in seen)
     x_spread = statistics.pstdev(f[0] for f in seen)
-    win = (out_w / out_h) / (src_w / src_h)            # crop width as a share of the source width
     if w < 0.075 and x_spread < 0.03 and (x < 0.3 or x > 0.7):
         return {"mode": "split", "face": (x, y, w), "why": f"facecam at x={x:.2f}, width {w:.2f}"}
     return {"mode": "track", "centers": _path(picked, dur, win), "win": win,
