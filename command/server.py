@@ -1079,6 +1079,87 @@ def do_hang_up():
     return 200, {"ok": True, "message": "Hung up."}
 
 
+# ---------------------------------------------------------------- calendar (Calendar.app, through crimson/mac_calendar.py)
+# "add dentist Thursday at 3 PM": Claude passes the title, date, time and duration as words; mac_calendar turns them
+# into a real date (in code, not by the model), Crimson reads the details back, and the event is added ONLY after a
+# plain yes, checked here exactly like calls. Every step goes to logs/calendar.log. Nothing is sent anywhere.
+# CRIMSON_CALENDAR in .env picks the calendar by name; otherwise the first one Calendar lets us write to.
+EVENT_CALENDAR = CFG.get("CRIMSON_CALENDAR", "").strip()
+EVENT_TTL = 60
+EVENT_LOG = os.path.join(HERE, "logs", "calendar.log")
+EVENT_YES = re.compile(
+    r"(?:(?:okay |ok |hey )?crimson )?"
+    r"(?:yes|yeah|yep|yup|yes please|(?:yes )?go ahead|do it|confirm(?:ed)?|correct|that's right|sounds good|"
+    r"(?:yes )?(?:add|book|save|schedule) it(?: please)?|(?:yes )?put it (?:in|on)(?: there| the calendar| my calendar)?)", re.I)
+
+_pending_event = {}  # the one event waiting for his yes: id, title, when, at
+
+
+def log_event(event, **info):
+    try:
+        os.makedirs(os.path.dirname(EVENT_LOG), exist_ok=True)
+        with open(EVENT_LOG, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, **info}) + "\n")
+    except OSError:
+        pass
+
+
+def do_add_event(a):
+    if not IS_MAC:
+        return 501, {"ok": False, "message": "Adding calendar events only works on a Mac."}
+    title = " ".join(str(a.get("title", "")).split())[:200]
+    if not title:
+        return 400, {"ok": False, "message": "What should I call the event?", "say": True}
+    asked = {k: str(a.get(k, ""))[:100] for k in ("date", "time", "duration")}
+    try:
+        when = mac_calendar.parse_when(asked["date"], asked["time"], a.get("duration") or "")
+    except ValueError as e:
+        log_event("not_understood", title=title, problem=str(e), **asked)
+        return 400, {"ok": False, "message": str(e), "say": True}
+    event_id = os.urandom(8).hex()
+    _pending_event.clear()
+    _pending_event.update(id=event_id, title=title, when=when, at=time.time())
+    details = mac_calendar.spoken(when)
+    log_event("read_back", title=title, start=when.start.isoformat(), minutes=when.minutes, all_day=when.all_day, **asked)
+    return 200, {"ok": True, "event_id": event_id, "ttl": EVENT_TTL,
+                 "message": f"Add \"{title}\", {details}? Say yes to add it.",
+                 "readback": f"{title}, {details}. Should I add it to your calendar? Say yes to add it, or no to cancel."}
+
+
+def do_confirm_event(a):
+    c = dict(_pending_event)
+    heard = str(a.get("heard", "")).strip()[:200]
+    if not c or str(a.get("event_id", "")) != c["id"]:
+        log_event("refused", reason="no matching event waiting", heard=heard)
+        return 404, {"ok": False, "message": "There's no event waiting to be added. Nothing was added.", "say": True}
+    _pending_event.clear()  # one answer per read-back, yes or not
+    if time.time() - c["at"] > EVENT_TTL:
+        log_event("expired", title=c["title"])
+        return 410, {"ok": False, "message": "That took too long, so I didn't add it. Ask me again.", "say": True}
+    if not EVENT_YES.fullmatch(" ".join(re.sub(r"[,.!?;:]+", " ", heard).split())):
+        log_event("cancelled", title=c["title"], heard=heard)
+        return 200, {"ok": True, "message": f"Okay, I didn't add {c['title']}."}
+    when = c["when"]
+    try:
+        cal = mac_calendar.create_event(c["title"], when, EVENT_CALENDAR)
+    except Exception as e:
+        log_event("failed", title=c["title"], start=when.start.isoformat(), error=str(e)[:300])
+        return 502, {"ok": False, "say": True, "message": f"I couldn't add it ({e}). If macOS asked, allow Crimson to use Calendar in "
+                     "System Settings > Privacy & Security > Calendars / Automation."}
+    log_event("added", title=c["title"], start=when.start.isoformat(), minutes=when.minutes, all_day=when.all_day,
+              calendar=cal, heard=heard)
+    return 200, {"ok": True, "message": f"Added {c['title']} to your {cal} calendar."}
+
+
+def do_cancel_event(reason="cancelled"):
+    c = dict(_pending_event)
+    _pending_event.clear()
+    if not c:
+        return 200, {"ok": True, "message": "No event was waiting."}
+    log_event(reason, title=c["title"])
+    return 200, {"ok": True, "message": f"Okay, I didn't add {c['title']}."}
+
+
 # ---------------------------------------------------------------- auto-reply (projects/lebron-auto-reply)
 # A separate bot process answers texts from chosen contacts as him. Kill switch: Control+Shift+Delete (AutoReplyKill.app).
 AR_DIR = os.path.join(PROJECTS_DIR, "lebron-auto-reply")
@@ -1455,6 +1536,12 @@ def do_action(a):
         return do_confirm_call(a)
     if kind == "cancel_call":
         return do_cancel_call("expired" if a.get("expired") else "cancelled")
+    if kind == "add_event":
+        return do_add_event(a)
+    if kind == "confirm_event":
+        return do_confirm_event(a)
+    if kind == "cancel_event":
+        return do_cancel_event("expired" if a.get("expired") else "cancelled")
     if kind == "hang_up":
         return do_hang_up()
     if kind == "run":
@@ -1548,6 +1635,8 @@ from crimson.skills import notes as notes_skill    # noqa: E402
 from crimson.skills import weather as weather_skill  # noqa: E402
 
 from crimson import people as people_db           # noqa: E402
+from crimson import mac_calendar                  # noqa: E402  (Calendar.app events)
+from crimson import brief as daily_brief          # noqa: E402  (today / tomorrow brief on open, crimson/brief.py)
 from crimson.reels import bot as reels_bot        # noqa: E402  (Instagram Reels bot, crimson/reels/)
 from crimson.clipper import bot as clips_bot      # noqa: E402  (YouTube clipper bot, crimson/clipper/)
 
@@ -1899,6 +1988,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/bye":     # a Crimson window is closing
             _seen.pop(str(req.get("id", ""))[:80], None)
             return self.send_json(200, {"ok": True})
+        if self.path == "/api/brief":   # the page just opened: today's brief (or tomorrow's after 5 PM), once per period
+            return self.send_json(200, {"text": daily_brief.take()})
         if self.path == "/api/memory":
             save_chat_history(req.get("history") or [])
             return self.send_json(200, {"ok": True})

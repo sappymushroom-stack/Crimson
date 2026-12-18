@@ -760,7 +760,14 @@ function enterCrimson(){
   micWanted=true;
   if(dict){ dict.start().catch(()=>{}) }   // must run straight from the tap
   finishBoot();
-  wake(false);                               // "Hello Brodie…"
+  getBrief().then(b=>wake(false,b));         // "Hello Brodie… <today's brief, or tomorrow's after 5 PM>"
+}
+// Daily brief (crimson/brief.py): the server hands it out once per period; '' when it's already been given.
+// Gives up after 1.5 s so the hello is never held up.
+function getBrief(){
+  const get=fetch('/api/brief',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})
+    .then(r=>r.json()).then(j=>String(j.text||'')).catch(()=>'');
+  return Promise.race([get,new Promise(r=>setTimeout(()=>r(''),1500))]);
 }
 $('boot').addEventListener('click',enterCrimson);
 document.addEventListener('keydown',e=>{ if(!booted && (e.key==='Enter'||e.code==='Space')){ e.preventDefault(); e.stopImmediatePropagation(); enterCrimson() } },true);
@@ -807,12 +814,12 @@ async function postAction(a){
 async function runActions(text,heard){
   let acts=[]; try{ acts=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1)).actions||[] }catch(e){ return }
   for(const a of acts.slice(0,3)){
-    if(a.type==='confirm_call'||a.type==='confirm_run') continue;   // only his own spoken or typed yes can confirm (see callReply)
+    if(a.type==='confirm_call'||a.type==='confirm_run'||a.type==='confirm_event') continue;   // only his own spoken or typed yes can confirm (see callReply)
     if(a.type==='autoreply_off') a.heard=heard||'';   // his exact words; the server turns auto-reply off only if he asked
     const d=await postAction(a); if(!d) continue;
     if(d.ok && d.control) watchControl();
     if(d.ok && d.restyle) watchRestyle();
-    if(d.ok && (d.call_id||d.run_id)){ await readBackCall(d); continue }
+    if(d.ok && (d.call_id||d.run_id||d.event_id)){ await readBackCall(d); continue }
     if(d.say && d.message){ try{ await say(d.message) }catch(e){} }
   }
 }
@@ -821,23 +828,30 @@ async function runActions(text,heard){
    thing he says (or types) decides: a plain yes dials, anything else cancels. No answer within the time limit cancels too. */
 let pendingCall=null;   // the server decides whether his words are a clear yes (CLEAR_YES in server.py)
 const HANG_UP=/^(?:please )?(?:hang up|end (?:the |this )?call|hang up the (?:call|phone))\b/i;
+// A command waiting to run and a calendar event waiting to be added use the same yes/no flow as a call.
+const CONFIRMS={
+  call:{idKey:'call_id', confirm:'confirm_call', cancel:'cancel_call', noYes:"I didn't hear a yes, so I didn't call.", late:"That took too long, so I didn't call.", hint:'Say "yes" to dial, or "no" to cancel.'},
+  run:{idKey:'run_id', confirm:'confirm_run', cancel:'cancel_run', noYes:"I didn't hear a yes, so I didn't run it.", late:"That took too long, so I didn't run it.", hint:'Say "yes" to run it, or "no" to cancel.'},
+  event:{idKey:'event_id', confirm:'confirm_event', cancel:'cancel_event', noYes:"I didn't hear a yes, so I didn't add it.", late:"That took too long, so I didn't add it.", hint:'Say "yes" to add it, or "no" to cancel.'},
+};
 async function readBackCall(d){
   for(let i=0;i<60 && (busy||mode==='speaking');i++) await new Promise(r=>setTimeout(r,250));   // let the chat reply finish first
-  const run=!!d.run_id;   // a command waiting to run uses the same yes/no flow as a call
-  pendingCall={id:d.call_id||d.run_id, run, until:Date.now()+d.ttl*1000};
+  const kind=d.event_id?'event':d.run_id?'run':'call', k=CONFIRMS[kind];
+  pendingCall={id:d[k.idKey], kind, until:Date.now()+d.ttl*1000};
   const mine=pendingCall;
-  setTimeout(()=>{ if(pendingCall===mine){ pendingCall=null; postAction({type:run?'cancel_run':'cancel_call',expired:true}); say(run?"I didn't hear a yes, so I didn't run it.":"I didn't hear a yes, so I didn't call.") } }, d.ttl*1000);
+  setTimeout(()=>{ if(pendingCall===mine){ pendingCall=null; postAction({type:k.cancel,expired:true}); say(k.noYes) } }, d.ttl*1000);
   remember('Crimson',d.readback); log('ai',d.readback);
   await say(d.readback);
-  if(pendingCall===mine){ setMode('replying'); voiceNote(run?'Say "yes" to run it, or "no" to cancel.':'Say "yes" to dial, or "no" to cancel.') }
+  if(pendingCall===mine){ setMode('replying'); voiceNote(k.hint) }
 }
 // Returns true when the words were his answer to a call read-back (so nothing else should handle them).
 function callReply(words){
   if(!pendingCall) return false;
   const c=pendingCall; pendingCall=null; pendingUntil=0;
   log('you',words); remember(USER_NAME,words); setMode(awake?'awake':(armed?'listening':'dormant'));
-  if(Date.now()>c.until){ postAction({type:c.run?'cancel_run':'cancel_call',expired:true}); say(c.run?"That took too long, so I didn't run it.":"That took too long, so I didn't call."); return true }
-  postAction(c.run?{type:'confirm_run',run_id:c.id,heard:words}:{type:'confirm_call',call_id:c.id,heard:words}).then(d=>{ if(d&&d.message) say(d.message) });
+  const k=CONFIRMS[c.kind];
+  if(Date.now()>c.until){ postAction({type:k.cancel,expired:true}); say(k.late); return true }
+  postAction({type:k.confirm,[k.idKey]:c.id,heard:words}).then(d=>{ if(d&&d.message) say(d.message) });
   return true;
 }
 function hangUp(){ pendingCall=null; postAction({type:'hang_up'}).then(d=>{ if(d&&d.say&&d.message) say(d.message) }) }
@@ -1014,6 +1028,7 @@ WHAT YOU CAN DO (know this about yourself; explain it plainly when he asks what 
 - Open web pages, play and close YouTube videos, and open any app on his Mac.
 - Text and iMessage people from his Messages app, looking them up in his Contacts by name. Every message is a DRAFT first: Messages opens with the text typed in, you read it back, and it only goes out when he says yes or presses Return himself. "No" deletes the draft. In other apps (WhatsApp, Slack, Discord, Mail) you type the draft using screen control and likewise wait for his yes.
 - Call people from his Mac (FaceTime audio, or through his iPhone), looking them up in his Contacts by name. You always read back the name and number first and only dial after his clear yes. He can say "Crimson, hang up" to end a call.
+- Put events on his Mac's Calendar ("add dentist Thursday at 3 PM"). You always read back the title, day, time and length first and only add it after his clear yes.
 - Take FULL control of his screen, mouse and keyboard to do things in any app: you look at the screen, click and type, step by step. A red "● CRIMSON" item shows in his menu bar while you're in control. His kill switch is Control + Option + Escape (or clicking that menu-bar item, or saying "stop"); it instantly ends your control. While in control you still stop and check with him before anything irreversible like buying, deleting or changing passwords.
 - Start Claude Code builds that write software in his projects folder; he watches and approves them in a Terminal window.
 - Change your OWN look when he asks (any color, theme, font, layout or design): you edit your own page and reload in the new style, and can undo it.
@@ -1031,6 +1046,7 @@ You can also DO things on his computer when he asks, by adding actions:
 - {"type":"cancel_send"} discards the draft when he says no or cancel.
 - {"type":"call","to":"contact name or phone number"} looks the person up in his Contacts and gets ready to call them (FaceTime audio, or a normal phone call through his iPhone). It NEVER dials by itself: Crimson then reads back the name and number and only dials if he says yes. Use it when he says call, ring or phone someone. In "spoken" just say you're looking them up (e.g. "Pulling up Mom's number."); do NOT read a number, ask to confirm, or put anything in "question", because the read-back and the yes/no happen automatically. There is no confirm action for calls; never try to confirm one.
 - {"type":"hang_up"} ends the call that's going on. Use it when he says hang up or end the call.
+- {"type":"add_event","title":"short event name, e.g. Dentist","date":"the day in his words, e.g. Thursday, tomorrow, next Friday, December 20","time":"the time in his words, e.g. 3 PM, 9:30 am, noon, or all day","duration":"how long if he said it, e.g. 30 minutes, 2 hours, otherwise empty string"} gets an event ready for his Mac's Calendar app. Copy the day and time as he said them; do NOT work out the date yourself, Crimson does that. If he gave no time, ask what time instead of adding the action. It NEVER adds by itself: Crimson then reads back the details and only adds it if he says yes. In "spoken" just say you're setting it up (e.g. "Setting that up."); do NOT read the details back or put anything in "question", because the read-back and the yes/no happen automatically. There is no confirm action for events; never try to confirm one.
 Use send_message for iMessages and texts. For other apps (WhatsApp, Slack, Discord, Mail, etc.) use control with "draft_in":"<app name>" and "to":"<recipient>", and write a task that opens the app, finds the recipient, types the exact message into the message box and then STOPS without sending it; then ask him whether to send it, exactly as with send_message.
 - {"type":"control","task":"a clear, complete, step-by-step instruction","draft_in":"(only for message drafts) the app","to":"(only for message drafts) recipient"} takes FULL control of his screen, mouse and keyboard to do something in any app on his Mac (click around, type, use apps, fill in things, change settings). Use it when he asks you to do something ON his computer that the other actions can't. Tell him in "spoken" that he can stop you any time with Control Option Escape.
 - {"type":"stop_control"} stops screen control right away. Use it when he says stop, cancel, or let go while you are in control.
@@ -1138,24 +1154,25 @@ function chime(){ try{ chimeCtx=chimeCtx||new (window.AudioContext||window.webki
     g.gain.setValueAtTime(0,t+i*.09); g.gain.linearRampToValueAtTime(.12,t+i*.09+.02); g.gain.exponentialRampToValueAtTime(.001,t+i*.09+.25);
     o.connect(g).connect(c.destination); o.start(t+i*.09); o.stop(t+i*.09+.3) }) }catch(e){} }
 const SLEEP=/\b(go to sleep|stand down|sleep mode|goodnight|good night)\b/i;
-function wake(silent){
+function wake(silent,brief=''){
   if(awake) return; awake=true; setMode('awake'); $('wakeBtn').textContent='Sleep';
   if(!silent){
-    const g=greeting(); log('ai',g.text); remember('Crimson',g.text);
+    const g=greeting(brief); log('ai',g.text); remember('Crimson',g.text);
     $('rdQ').textContent='› Crimson online'; $('rdTitle').textContent=g.hello; $('rdPoints').innerHTML=''; $('rdNext').hidden=true;
+    if(brief){ const li=document.createElement('li'); li.textContent=brief; $('rdPoints').appendChild(li) }
     $('rdAsk').hidden=false; $('rdAsk').innerHTML='<b>CRIMSON ASKS</b><span></span>'; $('rdAsk').lastChild.textContent=g.question;
     speakThenListen(g.text,true);
   }
 }
 const pick=a=>a[Math.floor(Math.random()*a.length)];
-function greeting(){
+function greeting(brief=''){
   const h=new Date().getHours(), part=h<5?'evening':h<12?'morning':h<18?'afternoon':'evening', N=USER_NAME;
   const hello = style==='hype'
     ? pick([`Hello ${N}!`,`Hello sir!`,`${N}! Good to have you back.`,`There he is! Hello ${N}.`,`Good ${part}, ${N}. Let's get to work.`,`What's up, ${N}!`,`Welcome back, sir. Let's go.`,`Hey ${N}, fired up and ready.`])
     : pick([`Hello ${N}.`,`Hello sir.`,`Good ${part}, ${N}.`,`Good ${part}, sir.`,`Welcome back, ${N}.`,`Ah, there you are, sir.`,`Hello again, ${N}. Systems are warm.`,`At your side, sir.`]);
   // Short hello, no agent status or agent questions (he asks about agents when he wants to know).
   const question = pick(['What do you need?','Ready when you are.','What are we doing?']);
-  return {hello, question, text:`${hello} ${question}`};
+  return {hello, question, text:brief?`${hello} ${brief} ${question}`:`${hello} ${question}`};
 }
 function sleep(){awake=false;pendingUntil=0;convoUntil=0;stopCollecting();$('wakeBtn').textContent='Wake';setMode(armed?'listening':'dormant');log('sys','Standing down. Say "Crimson, wake up" to resume.');
   say(pick([`Standing down. Catch you later, ${USER_NAME}.`,'Standing down, sir.',`Going quiet. Holler when you need me, ${USER_NAME}.`]))}
