@@ -8,6 +8,8 @@ import threading
 import time
 from datetime import datetime
 
+from crimson import ads
+
 from . import finder, mail, maker, store, writer
 
 MAX_ANSWERS = 5   # after this many automatic answers to one owner, he takes over
@@ -33,6 +35,11 @@ def cap():
     return min(store.settings()["per_day"], 10 + 5 * weeks)
 
 
+def _fits(x):
+    """Is there something to sell them? A business whose website is fine waits until ads are on."""
+    return bool(x["issues"]) or not x["website"] or ads.is_on()
+
+
 # ---------------------------------------------------------------- writing
 def write_drafts(limit=None):
     """Follow-ups that are due, then first emails, until a day's worth is waiting."""
@@ -42,7 +49,7 @@ def write_drafts(limit=None):
     due = [x for x in store.leads("sent") if not x.get("draft") and not _ours(x, "followup")
            and x["history"] and store.age_days(x["history"][-1]["at"]) >= s["followup_days"]]
     fresh = sorted((x for x in store.leads("new") if not x.get("draft") and not x.get("sending") and x.get("tries", 0) < 3
-                    and (x["website"] or x.get("looked"))),
+                    and (x["website"] or x.get("looked")) and _fits(x)),
                    key=lambda x: -len(x["issues"]))
     for x in (due + fresh)[:max(0, room)]:
         if store.is_blocked(x):
@@ -75,6 +82,11 @@ def answer_replies():
                 store.update(x["id"], told=True)
             continue
         meaning, change = d["meaning"], {"unread": False, "told": False, "needs_him": d.get("needs_him") or ""}
+        if "ad" in d["wants"] and not ads.is_on():   # noted for later (crimson ads status), nothing is built
+            change["asked_ads"] = True
+            d["wants"].remove("ad")
+            if meaning == "yes" and not d["wants"]:
+                meaning = "maybe"
         if meaning == "stop":
             store.block(x, "asked to stop")
             change.update(status="optout", draft=None)
@@ -165,10 +177,10 @@ def build_next():
                     maker.website(x)
                     done, text = "ready", f"The website for {x['name']} is ready to look at."
                 else:
-                    made = maker.video(x)
+                    made = ads.video(x["id"], finder.facts(x))
                     done = "ready" if made else "prompt"
                     text = (f"The video ad for {x['name']} is ready to watch." if made else
-                            f"The ad prompt for {x['name']} is written. Add a Higgsfield key to make the video.")
+                            f"The ad prompt for {x['name']} is written, but ads are off, so no video yet.")
             except Exception as e:
                 store.log("build_failed", id=x["id"], what=what, error=str(e)[:300])
                 done, text = ("failed" if tries >= 3 else "todo"), f"Building the {what} for {x['name']} failed: {str(e)[:100]}"
@@ -180,7 +192,7 @@ def build_next():
 
 
 def files_for(x):
-    made = [store.SITES / x["id"] / "preview.png", store.ADS / x["id"] / "ad.mp4"]
+    made = [store.SITES / x["id"] / "preview.png", ads.file(x["id"])]
     return [str(f) for f in made if f.exists()]
 
 
@@ -226,7 +238,7 @@ def call_list():
     todays = [x for x in store.leads("call") if x.get("listed") == store.today()]
     if not todays:
         pool = sorted((x for x in store.leads("call") if x["phone"] and not x.get("listed") and not store.is_blocked(x)
-                       and (x["website"] or x.get("looked"))),
+                       and (x["website"] or x.get("looked")) and _fits(x)),
                       key=lambda x: (bool(x["website"]) and not x["issues"], bool(x["website"])))[:store.settings()["call_list"]]
         try:
             lines = writer.call_openers(pool) if pool else {}

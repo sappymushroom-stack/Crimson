@@ -35,4 +35,6 @@ data/clipper/
 
 # Leads bot: businesses, conversations, do-not-contact list
 data/leads/
+# Ad maker: plans, videos and settings
+data/ads/
 data/brief.json

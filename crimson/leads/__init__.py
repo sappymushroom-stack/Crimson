@@ -1,10 +1,10 @@
-"""Leads bot: finds small businesses, emails the owners about a website / video ads, talks to the ones who answer,
-and when one says yes builds the website (Claude) and the video ad (Higgsfield).
+"""Leads bot: finds small businesses, emails the owners about a website, talks to the ones who answer, and
+when one says yes builds the website with Claude. Video ads are a separate part, crimson/ads/, off for now.
 
   finder.py    finds businesses: OpenStreetMap listings, web search (Claude), then each business's own website
   mail.py      the mailbox: send (SMTP), read replies (IMAP). Opt-outs and bounces are permanent.
   writer.py    Claude: first email, follow-up, reading replies and answering them
-  maker.py     after a yes: the website (one HTML file + a picture of it) and the video ad
+  maker.py     after a yes: the website builder (one HTML file + a picture of it)
   store.py     leads, settings, do-not-contact list (data/leads/, gitignored)
   bot.py       tick(): the scheduler the server runs; the daily report and the call list
 

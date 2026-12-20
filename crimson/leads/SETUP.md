@@ -17,10 +17,9 @@ Open `~/Crimson/.env` and add (never paste these in a chat):
     LEADS_FROM_NAME=Your Name
     LEADS_BUSINESS_NAME=    (optional)
     LEADS_POSTAL_ADDRESS=   (required by law in every sales email; a PO box is fine)
-    HIGGSFIELD_KEY=KEY_ID:SECRET   (from console.higgsfield.ai, for the videos)
 
 ## 3. Turn it on
-    crimson leads set price "websites start at $___"     (optional; without it the bot never names a price)
+    crimson leads set price "websites start at $500"     (already set to this)
     crimson leads areas "Your City, ST" "Next City, ST"  (optional)
     crimson leads check      signs in, sends nothing
     crimson leads drafts     read what it would send
@@ -30,5 +29,10 @@ Open `~/Crimson/.env` and add (never paste these in a chat):
 It sends 10 new emails a day at first and grows to 25. Stop any time: `crimson leads off`.
 
 ## After a yes
-The website lands in data/leads/sites/<id>/ and the ad in data/leads/ads/<id>/. `crimson leads open <id>` to look,
+The website lands in data/leads/sites/<id>/. `crimson leads open <id>` to look,
 then `crimson leads deliver <id>` emails the client. Putting the site online, the contract and payment are yours.
+
+## Video ads (later)
+The ad maker is its own part (`crimson/ads/`) and is off, so the bot doesn't offer ads; owners who ask are told they're
+coming later, from $50 each, and show up in `crimson ads status`. When there's money for Higgsfield: add
+`HIGGSFIELD_KEY=KEY_ID:SECRET` (from console.higgsfield.ai) to `.env`, then `crimson ads on` and `crimson restart`.

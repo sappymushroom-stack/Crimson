@@ -4,7 +4,7 @@
   settings.json  on/off, emails a day, areas, kinds of business, what he sells
   blocked.json   do-not-contact: emails, website domains and phones that opted out or bounced. Never emptied.
   seen.json      mailbox messages already handled
-  sites/ ads/    what was built for clients
+  sites/         the websites built for clients (ads: data/ads/, see crimson/ads/)
   reports/       one Markdown report a day
 
 A lead's status:  new -> sent -> replied -> won        (or no / optout / bounced / failed)
@@ -22,7 +22,7 @@ from crimson import config
 
 DATA = config.DATA_DIR / "leads"
 LEADS, SETTINGS, BLOCKED, SEEN = (DATA / f"{n}.json" for n in ("leads", "settings", "blocked", "seen"))
-SITES, ADS, REPORTS = DATA / "sites", DATA / "ads", DATA / "reports"
+SITES, REPORTS = DATA / "sites", DATA / "reports"
 LOG = config.LOG_DIR / "leads.log"
 
 DEFAULTS = {
@@ -34,10 +34,8 @@ DEFAULTS = {
     "followup_days": 4,    # one polite follow-up if there's no answer
     "call_list": 15,       # businesses to phone, per day
     "report_hour": 17,
-    "offer": "a custom website, plus running their social media with short video ads",
-    "price": "",           # e.g. "websites start at $500". Empty: it never quotes a price, he does.
-    "max_ad_usd": 5.0,     # never spend more than this on one Higgsfield video
-    "ad_seconds": 15,
+    "offer": "a custom website",
+    "price": "websites start at $500, and the exact price depends on what they need",   # ads: crimson/ads/
     # It works through these one a day. Change with: crimson leads areas "Boise, ID" "Austin, TX"
     "areas": ["Boise, ID", "Tulsa, OK", "Knoxville, TN", "Spokane, WA", "Wichita, KS", "Mobile, AL", "Reno, NV",
               "Des Moines, IA", "Tucson, AZ", "Greensboro, NC", "Fresno, CA", "Toledo, OH", "El Paso, TX",
@@ -47,7 +45,7 @@ DEFAULTS = {
               "hairdresser", "beauty", "cleaning", "restaurant", "cafe", "bakery", "florist", "pet_grooming"],
 }
 
-for d in (SITES, ADS, REPORTS, config.LOG_DIR):
+for d in (SITES, REPORTS, config.LOG_DIR):
     d.mkdir(parents=True, exist_ok=True)
 os.chmod(DATA, 0o700)
 

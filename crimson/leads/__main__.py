@@ -11,12 +11,12 @@
   report              today's report and call list
   show ID             everything about one business, with the whole conversation
   called ID yes|no|later|stop     what happened when you phoned
-  build ID website|ad             build it (or rebuild it) now
+  build ID            build the website (or rebuild it) now
   open ID             look at what was built
   deliver ID          email the client what was built (look first)
   done ID             you've handled what it asked you for
   areas "City, ST" ...            where to look
-  set offer|price "words"         what you sell and for how much
+  set offer|price "words"         what you sell and for how much (video ads: crimson ads)
   set per_day|call_list N         how many emails (at most) and calls a day
 """
 import json
@@ -74,19 +74,17 @@ def main(args):
         elif cmd == "show":
             print(json.dumps(x, indent=1))
         elif cmd == "open":
-            files = [store.SITES / x["id"] / "index.html", store.ADS / x["id"] / "ad.mp4", store.ADS / x["id"] / "plan.json"]
-            for f in [f for f in files if f.exists()] or sys.exit("Nothing built yet."):
-                subprocess.run(["open", str(f)])
+            page = store.SITES / x["id"] / "index.html"
+            subprocess.run(["open", str(page)]) if page.exists() else sys.exit("Nothing built yet.")
         elif cmd == "deliver":
             bot.deliver(x["id"])
             print("It goes out within a few minutes." if store.settings()["sending"] else "It's ready, but sending is off.")
         elif cmd == "done":
             store.update(x["id"], needs_him="")
-        elif rest[1:2] in (["website"], ["ad"]):
+        else:
             from . import maker
-            made = maker.website(x) if rest[1] == "website" else maker.video(x)
-            store.update(x["id"], job={**(x.get("job") or {}), rest[1]: "ready" if made else "prompt"})
-            print(made or f"No Higgsfield key yet. The prompt is in {store.ADS / x['id'] / 'plan.json'}")
+            print(maker.website(x))
+            store.update(x["id"], job={**(x.get("job") or {}), "website": "ready"})
     else:
         print(__doc__)
 
