@@ -80,10 +80,20 @@ def _pick_stream(streamer, url=None):
     raise RuntimeError("No new streams to clip right now. I'll check again later.")
 
 
+def _new_job():
+    """A name for this batch that nothing else has, even if two jobs start in the same second (they'd overwrite
+    each other's videos)."""
+    while True:
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        try:
+            (store.WORK / stamp).mkdir(parents=True)
+            return stamp, store.WORK / stamp
+        except FileExistsError:
+            time.sleep(1)
+
+
 def _make_shorts(streamer, n, url=None):
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    work = store.WORK / stamp
-    work.mkdir(parents=True, exist_ok=True)
+    stamp, work = _new_job()
     stream = _pick_stream(streamer, url)
     name = stream["streamer"]
     store.log("mining", streamer=name, title=stream["title"][:80], url=stream["url"])
@@ -512,7 +522,9 @@ def tick():
     # Shorts: the morning batch (user's choice: every day at 5:30 AM, at least shorts_per_day of them).
     # If fewer were ready at 5:30, the rest go out as soon as they're made.
     hh, mm = (int(x) for x in s.get("post_time", "05:30").split(":"))
-    left = s["shorts_per_day"] - len(_posted_today("short"))
+    # Only posts from post_time on count: one that went up after midnight belongs to the night before.
+    since = now.strftime("%Y-%m-%dT") + f"{hh:02d}:{mm:02d}"
+    left = s["shorts_per_day"] - sum(i["posted_at"] >= since for i in _posted_today("short"))
     if (now.hour, now.minute) >= (hh, mm) and left > 0 and not _busy["batch"] and _next_short(q, s):
         threading.Thread(target=lambda: _quiet(_post_batch, left), daemon=True).start()
         return f"posting {left}"
