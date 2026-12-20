@@ -1518,6 +1518,21 @@ def do_clips(kind, a):
     return 400, {"ok": False, "message": "Unknown clipper action."}
 
 
+def do_leads(kind):
+    """The leads bot (crimson/leads/). Turning sending ON is done in the terminal (crimson leads on), never by voice."""
+    from crimson.leads import store as leads_store
+    if kind == "leads_find":
+        leads_bot.find_in_background()
+        return 200, {"ok": True, "message": "Looking for businesses. I'll ping you when I have some."}
+    if kind == "leads_stop_sending":
+        leads_store.set_setting(sending=False)
+        return 200, {"ok": True, "message": "No more emails go out until you turn sending back on."}
+    if kind in ("leads_pause", "leads_resume"):
+        leads_store.set_setting(enabled=kind == "leads_resume")
+        return 200, {"ok": True, "message": "Leads bot paused." if kind == "leads_pause" else "Leads bot is back on."}
+    return 400, {"ok": False, "message": "Unknown leads action."}
+
+
 def do_action(a):
     kind = a.get("type")
     if kind == "autoreply_on":
@@ -1559,6 +1574,8 @@ def do_action(a):
         return do_reels(kind, a)
     if str(kind).startswith("clip") and kind not in LOOKUPS:
         return do_clips(kind, a)
+    if str(kind).startswith("leads_") and kind not in LOOKUPS:
+        return do_leads(kind)
     if kind == "restyle":
         return do_restyle(a)
     if kind == "undo_restyle":
@@ -1639,6 +1656,7 @@ from crimson import mac_calendar                  # noqa: E402  (Calendar.app ev
 from crimson import brief as daily_brief          # noqa: E402  (today / tomorrow brief on open, crimson/brief.py)
 from crimson.reels import bot as reels_bot        # noqa: E402  (Instagram Reels bot, crimson/reels/)
 from crimson.clipper import bot as clips_bot      # noqa: E402  (YouTube clipper bot, crimson/clipper/)
+from crimson.leads import bot as leads_bot        # noqa: E402  (finds and emails businesses, crimson/leads/)
 
 CHAT_HISTORY_FILE = os.path.join(HERE, "data", "command_history.json")
 
@@ -1691,6 +1709,7 @@ LOOKUPS = {
     "find_files": find_files,
     "reels_status": lambda a: reels_bot.status(),
     "clips_status": lambda a: clips_bot.status(),
+    "leads_status": lambda a: leads_bot.status(),
 }
 
 
@@ -2058,6 +2077,7 @@ def main():
     threading.Thread(target=sync_daily, daemon=True).start()  # daily Contacts + Messages refresh
     threading.Thread(target=reels_bot.run_forever, daemon=True).start()  # Instagram Reels bot schedule
     threading.Thread(target=clips_bot.run_forever, daemon=True).start()  # YouTube clipper bot schedule
+    threading.Thread(target=leads_bot.run_forever, daemon=True).start()  # leads bot schedule
     if BRAIN == "claude-code":
         with _warm_lock:
             warm_session()  # start warming Claude Code right away, before the first question

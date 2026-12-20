@@ -1,0 +1,346 @@
+"""The schedule: tick() runs every few minutes inside the Crimson server.
+
+  every tick   read replies, answer them, build for the ones who said yes, send at most one new email
+  once a day   find businesses in the next area, write drafts, and at report_hour write the daily report
+"""
+import subprocess
+import threading
+import time
+from datetime import datetime
+
+from . import finder, mail, maker, store, writer
+
+MAX_ANSWERS = 5   # after this many automatic answers to one owner, he takes over
+
+
+def notify(text):
+    subprocess.run(["osascript", "-e", "on run a", "-e", 'display notification (item 1 of a) with title "Crimson Leads"',
+                    "-e", "end run", text[:200]], capture_output=True, timeout=10)
+
+
+def _ours(x, *kinds):
+    return [h for h in x["history"] if h["who"] == "us" and h.get("kind") in kinds]
+
+
+def _cold_sent():
+    return [h["at"] for x in store.leads() for h in _ours(x, "first", "followup")]
+
+
+def cap():
+    """New emails allowed today: 10, then 5 more each week, up to per_day. A mailbox that starts with a burst gets flagged."""
+    sent = _cold_sent()
+    weeks = int(store.age_days(min(sent)) // 7) if sent else 0
+    return min(store.settings()["per_day"], 10 + 5 * weeks)
+
+
+# ---------------------------------------------------------------- writing
+def write_drafts(limit=None):
+    """Follow-ups that are due, then first emails, until a day's worth is waiting."""
+    s, made = store.settings(), 0
+    waiting = [x for x in store.leads() if x.get("draft") and x["draft"]["kind"] in ("first", "followup")]
+    room = (limit or cap()) - len(waiting)
+    due = [x for x in store.leads("sent") if not x.get("draft") and not _ours(x, "followup")
+           and x["history"] and store.age_days(x["history"][-1]["at"]) >= s["followup_days"]]
+    fresh = sorted((x for x in store.leads("new") if not x.get("draft") and not x.get("sending") and x.get("tries", 0) < 3
+                    and (x["website"] or x.get("looked"))),
+                   key=lambda x: -len(x["issues"]))
+    for x in (due + fresh)[:max(0, room)]:
+        if store.is_blocked(x):
+            continue
+        try:
+            draft = writer.followup(x) if x["status"] == "sent" else writer.first(x)
+        except Exception as e:
+            store.update(x["id"], tries=x.get("tries", 0) + 1)
+            store.log("draft_failed", id=x["id"], error=str(e)[:200])
+            continue
+        with store.locked() as all_leads:   # only if they didn't answer while Claude was writing
+            for y in all_leads:
+                if y["id"] == x["id"] and y["status"] == x["status"]:
+                    y["draft"] = draft
+                    made += 1
+    return made
+
+
+# ---------------------------------------------------------------- replies
+def answer_replies():
+    for x in store.leads():
+        if not x.get("unread"):
+            continue
+        try:
+            d = writer.read(x)
+        except Exception as e:
+            store.log("read_failed", id=x["id"], error=str(e)[:200])
+            if not x.get("told"):
+                notify(f"{x['name']} wrote back and I couldn't work out the answer. Have a look.")
+                store.update(x["id"], told=True)
+            continue
+        meaning, change = d["meaning"], {"unread": False, "told": False, "needs_him": d.get("needs_him") or ""}
+        if meaning == "stop":
+            store.block(x, "asked to stop")
+            change.update(status="optout", draft=None)
+        elif meaning == "no":
+            change["status"] = "no" if x["status"] != "won" else "won"
+        elif meaning == "yes":
+            change["status"] = "won"
+            job = dict(x.get("job") or {})
+            for w in d["wants"] or ["website"]:
+                job.setdefault(w, "todo")
+            change["job"] = job
+        elif meaning == "call":
+            change["needs_him"] = change["needs_him"] or "They'd like a phone call."
+        s = store.settings()
+        if d.get("reply") and meaning != "stop":
+            reply = {"kind": "reply", "subject": _re(x), "body": d["reply"]}
+            auto = s["auto_reply"] and len(_ours(x, "reply")) < MAX_ANSWERS
+            change["draft" if auto else "suggested"] = reply
+            if not auto:
+                change["needs_him"] = change["needs_him"] or "Answer them yourself (a suggested reply is saved)."
+        with store.locked() as all_leads:
+            for y in all_leads:
+                if y["id"] == x["id"] and y["status"] != "optout" and y["history"][-1] == x["history"][-1]:
+                    y.update(change)
+                    y["history"].append({"at": store.now(), "who": "note", "text": f"{meaning}: {d.get('summary', '')}"})
+        store.log("understood", id=x["id"], name=x["name"], meaning=meaning)
+        if meaning in ("yes", "call") or change["needs_him"]:
+            notify(f"{x['name']}: {d.get('summary') or meaning}")
+
+
+def _re(x):
+    subj = next((h["subject"] for h in x["history"] if h.get("subject")), "Your website")
+    return subj if subj.lower().startswith("re:") else "Re: " + subj
+
+
+# ---------------------------------------------------------------- sending
+def _bouncing():
+    recent = [x for x in store.leads() if _ours(x, "first") and store.age_days(_ours(x, "first")[0]["at"]) < 7]
+    dead = sum(bool(x.get("bounced")) for x in recent)
+    return dead >= 3 and dead > 0.08 * len(recent)
+
+
+def send_next():
+    """Answers to owners go right away; one new email per tick, in office hours, so it looks and is unhurried."""
+    s = store.settings()
+    if not s["sending"] or mail.missing():
+        return
+    with store.only_one("send") as mine:
+        if not mine:
+            return
+        try:
+            for x in store.leads():
+                if (x.get("draft") or {}).get("kind") in ("reply", "delivery"):
+                    mail.send(x["id"])
+            now = datetime.now()
+            if now.weekday() > 4 or not s["hours"][0] <= now.hour < s["hours"][1]:
+                return
+            if sum(at.startswith(store.today()) for at in _cold_sent()) >= cap():
+                return
+            if _bouncing():
+                store.set_setting(sending=False)
+                notify("Too many emails bounced, so I stopped sending. Say 'leads status' for details.")
+                return
+            nxt = next((x for x in store.leads("sent", "new") if x.get("draft")), None)
+            if nxt:
+                mail.send(nxt["id"])
+        except Exception as e:   # wrong password, limit reached, server down: stop rather than hammer it
+            store.log("send_failed", error=str(e)[:300])
+            fails = s.get("send_fails", 0) + 1
+            store.set_setting(send_fails=fails)
+            if fails >= 3:
+                store.set_setting(sending=False, send_fails=0)
+                notify(f"Email stopped working, so I turned sending off: {str(e)[:110]}")
+        else:
+            if s.get("send_fails"):
+                store.set_setting(send_fails=0)
+
+
+# ---------------------------------------------------------------- building for clients
+def build_next():
+    for x in store.leads("won"):
+        for what, state in (x.get("job") or {}).items():
+            if state != "todo":
+                continue
+            tries = x.get(f"{what}_tries", 0) + 1
+            try:
+                if what == "website":
+                    maker.website(x)
+                    done, text = "ready", f"The website for {x['name']} is ready to look at."
+                else:
+                    made = maker.video(x)
+                    done = "ready" if made else "prompt"
+                    text = (f"The video ad for {x['name']} is ready to watch." if made else
+                            f"The ad prompt for {x['name']} is written. Add a Higgsfield key to make the video.")
+            except Exception as e:
+                store.log("build_failed", id=x["id"], what=what, error=str(e)[:300])
+                done, text = ("failed" if tries >= 3 else "todo"), f"Building the {what} for {x['name']} failed: {str(e)[:100]}"
+            job = {**(store.get(x["id"]).get("job") or {}), what: done}
+            store.update(x["id"], job=job, note=text, **{f"{what}_tries": tries})
+            if done != "todo":
+                notify(text)
+            return
+
+
+def files_for(x):
+    made = [store.SITES / x["id"] / "preview.png", store.ADS / x["id"] / "ad.mp4"]
+    return [str(f) for f in made if f.exists()]
+
+
+def deliver(lead_id):
+    """He's looked at it and said yes: email the client the picture of the site and/or the video."""
+    x = store.get(lead_id)
+    files = files_for(x) if x else []
+    if not files:
+        raise RuntimeError("There's nothing built for that one yet.")
+    if not x.get("email"):
+        raise RuntimeError(f"There's no email for {x['name']}; the files are in data/leads.")
+    if sum(store.Path(f).stat().st_size for f in files) > 18_000_000:
+        raise RuntimeError("The files are too big to email; send them another way (they're in data/leads).")
+    what = " and ".join(w for w, end in (("a first look at your website", ".png"), ("your video ad", ".mp4"))
+                        if any(f.endswith(end) for f in files))
+    store.update(lead_id, draft={"kind": "delivery", "subject": _re(x), "files": files, "body":
+                 f"Hi,\n\nHere's {what}, attached. Anything in [brackets] on the site is a detail I still need from you.\n\n"
+                 "Have a look and tell me what you'd change. Nothing goes live until you're happy with it."})
+    return x
+
+
+def called(lead_id, result):
+    """After he phones someone: yes / no / later / stop."""
+    x = store.get(lead_id)
+    if not x:
+        raise RuntimeError("No business with that number.")
+    if result == "yes":
+        store.update(lead_id, status="won", job={"website": "todo", **(x.get("job") or {})}, note="Said yes on the phone.")
+    elif result == "later":
+        store.update(lead_id, listed="", note="Asked to be called another time.")
+    elif result in ("no", "stop"):
+        if result == "stop":
+            store.block(x, "asked to stop (phone)")
+        store.update(lead_id, status="optout" if result == "stop" else "no", draft=None, note=f"Said {result} on the phone.")
+    else:
+        raise RuntimeError("Say yes, no, later or stop.")
+    return x
+
+
+# ---------------------------------------------------------------- the daily report
+def call_list():
+    """Today's businesses to phone (the same list all day). No website first."""
+    todays = [x for x in store.leads("call") if x.get("listed") == store.today()]
+    if not todays:
+        pool = sorted((x for x in store.leads("call") if x["phone"] and not x.get("listed") and not store.is_blocked(x)
+                       and (x["website"] or x.get("looked"))),
+                      key=lambda x: (bool(x["website"]) and not x["issues"], bool(x["website"])))[:store.settings()["call_list"]]
+        try:
+            lines = writer.call_openers(pool) if pool else {}
+        except Exception as e:
+            store.log("openers_failed", error=str(e)[:200])
+            lines = {}
+        for x in pool:
+            store.update(x["id"], listed=store.today(), opener=lines.get(x["id"], ""))
+        todays = [x for x in store.leads("call") if x.get("listed") == store.today()]
+    return todays
+
+
+def report():
+    """Everything since yesterday, as Markdown; also saved in data/leads/reports/."""
+    everyone, new = store.leads(), lambda at: store.age_days(at) < 1
+    touched = [x for x in everyone if any(new(h["at"]) and h["who"] != "us" for h in x["history"])]
+    sent = [(x, h) for x in everyone for h in _ours(x, "first", "followup") if new(h["at"])]
+    s = store.settings()
+    out = [f"# Leads report, {time.strftime('%A %B %-d')}", "",
+           f"Found {sum(new(x['found']) for x in everyone)} businesses, emailed {len(sent)}, "
+           f"{len([x for x in touched if any(h['who'] == 'them' and new(h['at']) for h in x['history'])])} wrote back. "
+           f"All time: {len(everyone)} found, {sum(bool(_ours(x, 'first')) for x in everyone)} emailed, "
+           f"{sum(x['status'] == 'won' for x in everyone)} said yes."]
+    if not s["sending"]:
+        need = mail.missing()
+        out += ["", f"**Sending is off.** {sum(bool(x.get('draft')) for x in everyone)} drafts are waiting. "
+                + ("Still needed: " + ", ".join(need) if need else "Turn it on with `crimson leads on`.")]
+    needs = [x for x in everyone if x.get("needs_him")]
+    if needs:
+        out += ["", "## Needs you"] + [f"- **{x['name']}** (#{x['id']}): {x['needs_him']} {store.show_phone(x['phone'])}" for x in needs]
+    won = [x for x in store.leads("won")]
+    if won:
+        out += ["", "## Clients"] + [f"- **{x['name']}** (#{x['id']}): " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items())
+                                     for x in won]
+    if touched:
+        out += ["", "## Conversations"]
+        for x in touched:
+            out += ["", f"### {x['name']}, {x['area']} (#{x['id']}): {x['status']}"]
+            for h in x["history"]:
+                who = {"us": "Bot", "them": "Owner", "note": "Note"}[h["who"]]
+                out.append(f"- **{who}** {h['at'][5:16].replace('T', ' ')}: " + " ".join(h["text"].split())[:900])
+    if sent:
+        out += ["", "## Emailed"] + [f"- {x['name']}, {x['area']}: \"{h['subject']}\"" for x, h in sent]
+    calls = call_list()
+    if calls:
+        out += ["", "## Call these"]
+        for x in calls:
+            out.append(f"- **{store.show_phone(x['phone'])}** {x['name']}, {x['kind']}, {x['area']} (#{x['id']}). "
+                       + "; ".join(x["issues"]) + (f". Say: \"{x['opener']}\"" if x.get("opener") else ""))
+            out += [f"  - {u}" for u in x["social"][:3]]
+    text = "\n".join(out) + "\n"
+    (store.REPORTS / f"{store.today()}.md").write_text(text, encoding="utf-8")
+    return text
+
+
+def status():
+    s, everyone = store.settings(), store.leads()
+    n = lambda *st: sum(x["status"] in st for x in everyone)
+    need = mail.missing()
+    parts = [f"Leads bot is {'on' if s['enabled'] else 'paused'}, sending is {'on' if s['sending'] else 'off'}.",
+             f"{len(everyone)} businesses found, {sum(bool(_ours(x, 'first')) for x in everyone)} emailed, {n('replied')} talking, "
+             f"{n('won')} said yes, {n('no', 'optout')} said no, {sum(bool(x.get('bounced')) for x in everyone)} bounced.",
+             f"{sum(bool(x.get('draft')) for x in everyone)} drafts waiting, {n('call')} to phone. Limit today: {cap()} new emails."]
+    if need:
+        parts.append("Before it can email: " + ", ".join(need) + ".")
+    parts += [f"Needs him: {x['name']}, {x['needs_him']}" for x in everyone if x.get("needs_him")][:5]
+    parts += [f"Client: {x['name']}, " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items()) for x in store.leads("won")][:8]
+    return " ".join(parts)
+
+
+# ---------------------------------------------------------------- the clock
+def tick():
+    s = store.settings()
+    if not s["enabled"]:
+        return "paused"
+    with store.only_one("tick") as mine:
+        if not mine:
+            return "already running"
+        if not mail.missing():
+            try:
+                mail.read_replies()
+            except Exception as e:
+                store.log("mailbox_failed", error=str(e)[:300])
+                return "mailbox problem"   # never send while opt-outs can't be read
+            answer_replies()
+        send_next()
+        build_next()
+        h = datetime.now().hour
+        if h >= 6 and s.get("found_on") != store.today():
+            store.set_setting(found_on=store.today())
+            finder.find()
+            write_drafts()
+        if h >= s["report_hour"] and not (store.REPORTS / f"{store.today()}.md").exists():
+            report()
+            notify("Today's leads report is ready, with your call list.")
+        return "ok"
+
+
+def run_forever(every=300):
+    time.sleep(180)
+    while True:
+        try:
+            tick()
+        except Exception as e:
+            store.log("tick_failed", error=str(e)[:300])
+        time.sleep(every)
+
+
+def find_in_background():
+    def go():
+        try:
+            area, n = finder.find()
+            write_drafts()
+            notify(f"Found {n} new businesses in {area}.")
+        except Exception as e:
+            store.log("find_failed", error=str(e)[:300])
+    threading.Thread(target=go, daemon=True).start()

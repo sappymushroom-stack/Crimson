@@ -32,4 +32,7 @@ data/people.tmp
 # Reels bot state (queue, stats, Instagram token)
 data/reels/
 data/clipper/
+
+# Leads bot: businesses, conversations, do-not-contact list
+data/leads/
 data/brief.json

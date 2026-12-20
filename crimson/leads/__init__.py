@@ -1,0 +1,20 @@
+"""Leads bot: finds small businesses, emails the owners about a website / video ads, talks to the ones who answer,
+and when one says yes builds the website (Claude) and the video ad (Higgsfield).
+
+  finder.py    finds businesses: OpenStreetMap listings, web search (Claude), then each business's own website
+  mail.py      the mailbox: send (SMTP), read replies (IMAP). Opt-outs and bounces are permanent.
+  writer.py    Claude: first email, follow-up, reading replies and answering them
+  maker.py     after a yes: the website (one HTML file + a picture of it) and the video ad
+  store.py     leads, settings, do-not-contact list (data/leads/, gitignored)
+  bot.py       tick(): the scheduler the server runs; the daily report and the call list
+
+Rules built in (don't remove them, they keep this legal and the mailbox alive):
+  - Email only, never automated texts: cold automated texts need consent first (TCPA, $500-1,500 each).
+    No email address -> the business goes on the call list with its phone number.
+  - Facebook/Instagram/LinkedIn/TikTok are never scraped or auto-messaged (they ban accounts for it). Links that
+    show up in normal search results are saved so he can message by hand.
+  - Every email has his real name, postal address and a way to opt out (CAN-SPAM). US businesses only.
+  - Only addresses the business publishes itself; never guessed; never from a site that says no solicitation.
+
+Run by hand:  crimson leads            (see __main__.py)
+"""
