@@ -25,15 +25,25 @@ def _alive():
         return None
 
 
+def _has_window():
+    """Closing its last window leaves Chrome running on a Mac, and Playwright can't connect to it like that."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/json/list", timeout=2) as r:
+            return any(t.get("type") == "page" for t in json.load(r))
+    except Exception:
+        return False
+
+
 def chrome(url=STUDIO):
-    """Start Crimson's uploader Chrome (if it isn't running) and return the CDP address."""
-    if not _alive():
+    """Start Crimson's uploader Chrome (or reopen its window) and return the CDP address."""
+    if not _has_window():
         PROFILE.mkdir(parents=True, exist_ok=True)
+        # If this profile is already running, Chrome hands the URL to it, which opens a new window there.
         subprocess.Popen(["open", "-na", "Google Chrome", "--args", f"--user-data-dir={PROFILE}",
                           f"--remote-debugging-port={PORT}", "--no-first-run", "--no-default-browser-check",
                           "--window-size=1300,950", url])
         for _ in range(40):
-            if _alive():
+            if _has_window():
                 break
             time.sleep(0.5)
         else:

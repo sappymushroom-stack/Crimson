@@ -540,7 +540,7 @@ def _post_batch(n):
             nxt = _next_short(store.queue(), store.settings())
             if not nxt:
                 break
-            publish(nxt["id"])
+            _quiet(publish, nxt["id"])   # one failed upload (marked failed, you're notified) doesn't stop the rest
     finally:
         _busy["batch"] = False
 
