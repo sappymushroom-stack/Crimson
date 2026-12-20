@@ -16,6 +16,7 @@ STYLE = """HOW TO WRITE (what gets small-business owners to answer):
 
 NEVER:
 - Invent anything: no made-up clients, results, numbers, reviews, mutual contacts, or having visited or bought there.
+- Say or hint the sender is local, nearby, a neighbour or a customer. Nothing says where the sender is.
 - Claim something about their business that isn't in the facts. Only "I couldn't find a website" if the facts say so.
 - Fake urgency, guarantees, or a subject line that pretends to be a reply, an invoice, or a customer's question.
 - Name a price that isn't in the offer, or promise a deadline."""

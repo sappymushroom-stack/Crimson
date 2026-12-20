@@ -38,6 +38,25 @@ def _public(url):
         return False
 
 
+def _gone(url):
+    """True only if the web address really doesn't exist: three tries say so while a known address still works.
+    (One failed lookup is often just a busy network, and telling an owner their working site is dead looks bad.)"""
+    for _ in range(3):
+        try:
+            socket.getaddrinfo(urlparse(url).hostname, None)
+            return False
+        except socket.gaierror as e:
+            if e.errno != socket.EAI_NONAME:
+                return False
+        except (OSError, ValueError):
+            return False
+        time.sleep(2)
+    try:
+        return bool(socket.getaddrinfo("example.com", None))
+    except OSError:
+        return False
+
+
 def _is_social(url):
     d = store.domain(url)
     return any(d == s or d.endswith("." + s) for s in SOCIAL)
@@ -98,7 +117,7 @@ def check_site(x):
     issues = []
     try:
         if not _public(url):
-            return {**x, "issues": ["their listed web address doesn't work any more"]}   # the name doesn't exist
+            return {**x, "issues": ["their listed web address doesn't work any more"] if _gone(url) else []}
         robots = _robots(url)
         if not robots.can_fetch(AGENT, url):
             return x
@@ -161,7 +180,7 @@ def from_map(area, kinds):
                     "phone": store.phone(g("phone", "contact:phone", "contact:mobile")),
                     "email": mail if EMAIL.fullmatch(mail) else "",
                     "website": g("website", "contact:website", "url"),
-                    "social": [u for u in (g("contact:facebook"), g("contact:instagram")) if u], "source": "OpenStreetMap"})
+                    "social": [u for u in (g("contact:facebook"), g("contact:instagram")) if _is_social(u)], "source": "OpenStreetMap"})
     return out
 
 
