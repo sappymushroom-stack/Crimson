@@ -204,6 +204,28 @@ def read_replies():
     return count
 
 
+def _photos(x, msg):
+    """Pictures attached to an owner's email go into their site's photos/ folder (at most 10 a message, 20 MB each)."""
+    import tempfile
+    from . import maker
+    names = []
+    for part in msg.iter_attachments():
+        kind, fname = part.get_content_type(), str(part.get_filename() or "")
+        if len(names) >= 10 or not (kind.startswith("image/") or re.search(r"\.(jpe?g|png|heic|heif|webp)$", fname, re.I)):
+            continue
+        data = part.get_payload(decode=True) or b""
+        if not 2_000 < len(data) < 20_000_000:
+            continue
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / ("in" + (Path(fname).suffix[:6] or ".jpg"))
+            src.write_bytes(data)
+            try:
+                names.append(maker.add_photo(x, src))
+            except RuntimeError:
+                pass
+    return names
+
+
 def _take(lead_id, msg, mid, sender, bounce, raw):
     x = store.get(lead_id)
     if bounce:
@@ -215,6 +237,9 @@ def _take(lead_id, msg, mid, sender, bounce, raw):
         store.update(lead_id, note="Got an automatic reply.")
         return 0
     text = new_words(_text(msg))
+    got = [] if store.is_blocked(x) else _photos(x, msg)
+    if got:
+        text += f"\n[They attached {len(got)} photo(s), saved for the website: {', '.join(got)}]"
     subject = str(msg.get("Subject", ""))
     out = bool(OPT_OUT.search(text) or re.match(r"\s*(re:\s*)?(unsubscribe|stop)\s*$", subject, re.I))
     if out:

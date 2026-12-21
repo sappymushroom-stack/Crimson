@@ -98,6 +98,11 @@ def answer_replies():
             for w in d["wants"] or ["website"]:
                 job.setdefault(w, "todo")
             change["job"] = job
+        elif meaning == "changes":
+            change.update(_change_request(x, d.get("changes") or d.get("summary") or ""))
+        elif meaning == "approve":
+            change.update(approved=store.now(), needs_him=change["needs_him"] or
+                          f"They're happy with the website. Sort out payment, then: crimson leads publish {x['id']}")
         elif meaning == "call":
             change["needs_him"] = change["needs_him"] or "They'd like a phone call."
         s = store.settings()
@@ -113,8 +118,20 @@ def answer_replies():
                     y.update(change)
                     y["history"].append({"at": store.now(), "who": "note", "text": f"{meaning}: {d.get('summary', '')}"})
         store.log("understood", id=x["id"], name=x["name"], meaning=meaning)
-        if meaning in ("yes", "call") or change["needs_him"]:
+        if meaning in ("yes", "call", "approve") or change["needs_him"]:
             notify(f"{x['name']}: {d.get('summary') or meaning}")
+
+
+def _change_request(x, text, by="owner"):
+    """Changes the client wants on their site. The bot makes up to maker.MAX_ROUNDS rounds itself; then he decides."""
+    changes = list(x.get("changes") or []) + [{"at": store.now(), "by": by, "text": str(text)[:3000]}]
+    rounds = len({c["at"][:10] for c in changes if c.get("by") == "owner"})
+    out = {"changes": changes}
+    if by == "him" or rounds <= maker.MAX_ROUNDS:
+        out["job"] = {**(x.get("job") or {}), "website": "change"}
+    else:
+        out["needs_him"] = (f"They've asked for changes {rounds} times. To make these too: crimson leads build {x['id']}")
+    return out
 
 
 def _re(x):
@@ -169,13 +186,15 @@ def send_next():
 def build_next():
     for x in store.leads("won"):
         for what, state in (x.get("job") or {}).items():
-            if state != "todo":
+            if state not in ("todo", "change"):
                 continue
             tries = x.get(f"{what}_tries", 0) + 1
             try:
                 if what == "website":
-                    maker.website(x)
-                    done, text = "ready", f"The website for {x['name']} is ready to look at."
+                    maker.revise(x) if state == "change" else maker.website(x)
+                    done = "ready"
+                    text = (f"{x['name']}'s changes are made. Look, then send them: crimson leads deliver {x['id']}"
+                            if state == "change" else f"The website for {x['name']} is ready to look at.")
                 else:
                     made = ads.video(x["id"], finder.facts(x))
                     done = "ready" if made else "prompt"
@@ -183,16 +202,16 @@ def build_next():
                             f"The ad prompt for {x['name']} is written, but ads are off, so no video yet.")
             except Exception as e:
                 store.log("build_failed", id=x["id"], what=what, error=str(e)[:300])
-                done, text = ("failed" if tries >= 3 else "todo"), f"Building the {what} for {x['name']} failed: {str(e)[:100]}"
+                done, text = ("failed" if tries >= 3 else state), f"Building the {what} for {x['name']} failed: {str(e)[:100]}"
             job = {**(store.get(x["id"]).get("job") or {}), what: done}
-            store.update(x["id"], job=job, note=text, **{f"{what}_tries": tries})
+            store.update(x["id"], job=job, note=text, **{f"{what}_tries": 0 if done == "ready" else tries})
             if done != "todo":
                 notify(text)
             return
 
 
 def files_for(x):
-    made = [store.SITES / x["id"] / "preview.png", ads.file(x["id"])]
+    made = [store.SITES / x["id"] / "preview.png", store.SITES / x["id"] / "phone.png", ads.file(x["id"])]
     return [str(f) for f in made if f.exists()]
 
 
@@ -206,11 +225,19 @@ def deliver(lead_id):
         raise RuntimeError(f"There's no email for {x['name']}; the files are in data/leads.")
     if sum(store.Path(f).stat().st_size for f in files) > 18_000_000:
         raise RuntimeError("The files are too big to email; send them another way (they're in data/leads).")
-    what = " and ".join(w for w, end in (("a first look at your website", ".png"), ("your video ad", ".mp4"))
-                        if any(f.endswith(end) for f in files))
-    store.update(lead_id, draft={"kind": "delivery", "subject": _re(x), "files": files, "body":
-                 f"Hi,\n\nHere's {what}, attached. Anything in [brackets] on the site is a detail I still need from you.\n\n"
-                 "Have a look and tell me what you'd change. Nothing goes live until you're happy with it."})
+    site = any(f.endswith(".png") for f in files)
+    what = " and ".join(w for w, ok in (("a look at your website (on a computer and on a phone)", site),
+                                        ("your video ad", any(f.endswith(".mp4") for f in files))) if ok)
+    again = bool(x.get("delivered"))
+    gaps = maker.blanks(x) if site else []
+    live = (x.get("live") or {}).get("url")
+    body = (f"Hi,\n\nHere's {'the updated version with your changes' if again else what}, attached."
+            + (f" It's also live at {live}" if live else "")
+            + ("\n\nA few details are still blank (in [brackets]): " + ", ".join(g.strip("[]") for g in gaps[:6])
+               + ". Send them over and I'll fill them in." if gaps else "")
+            + "\n\nHave a look and tell me what you'd change, or if it's good to go."
+            + ("" if live else " Nothing goes live until you're happy with it."))
+    store.update(lead_id, delivered=store.now(), draft={"kind": "delivery", "subject": _re(x), "files": files, "body": body})
     return x
 
 
@@ -272,7 +299,8 @@ def report():
     won = [x for x in store.leads("won")]
     if won:
         out += ["", "## Clients"] + [f"- **{x['name']}** (#{x['id']}): " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items())
-                                     for x in won]
+                                     + (", happy with it" if x.get("approved") else "")
+                                     + (f", live at {x['live']['url']}" if x.get("live") else "") for x in won]
     if touched:
         out += ["", "## Conversations"]
         for x in touched:
@@ -305,7 +333,8 @@ def status():
     if need:
         parts.append("Before it can email: " + ", ".join(need) + ".")
     parts += [f"Needs him: {x['name']}, {x['needs_him']}" for x in everyone if x.get("needs_him")][:5]
-    parts += [f"Client: {x['name']}, " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items()) for x in store.leads("won")][:8]
+    parts += [f"Client: {x['name']}, " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items())
+              + (f", live at {x['live']['url']}" if x.get("live") else "") for x in store.leads("won")][:8]
     return " ".join(parts)
 
 

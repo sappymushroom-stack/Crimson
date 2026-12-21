@@ -29,8 +29,20 @@ Open `~/Crimson/.env` and add (never paste these in a chat):
 It sends 10 new emails a day at first and grows to 25. Stop any time: `crimson leads off`.
 
 ## After a yes
-The website lands in data/leads/sites/<id>/. `crimson leads open <id>` to look,
-then `crimson leads deliver <id>` emails the client. Putting the site online, the contract and payment are yours.
+1. The bot builds the website (data/leads/sites/<id>/) and tells you. Look: `crimson leads open <id>`
+2. `crimson leads deliver <id>` emails the client pictures of it (computer and phone).
+3. Changes: when the client emails changes, details or photos, the bot makes them and tells you to look and deliver
+   again (3 rounds on its own; after that it asks you). Changes from a phone call: `crimson leads change <id> "words"`.
+   Photos you got another way: `crimson leads photo <id> file.jpg`. Don't like a change: `crimson leads undo <id>`.
+4. When they're happy, the bot tells you. Sort out payment, then `crimson leads publish <id>` puts it online
+   (it won't while [blanks] are left, unless you add --anyway). Publish again after any change to update it.
+5. Their own domain: `crimson leads domain <id> theirsite.com` prints the two settings to add where the domain was bought.
+   Take a site down (say they don't pay): `crimson leads unpublish <id>`.
+
+## Publishing (Netlify)
+Make a free account at netlify.com, then User settings > Applications > Personal access tokens > New token.
+Put it in `.env` as `NETLIFY_TOKEN=...`, then check with `crimson leads netlify`. The free plan gives 300 credits a month;
+each publish uses 15, so about 20 publishes a month across all clients. Contracts and payment are still yours.
 
 ## Video ads (later)
 The ad maker is its own part (`crimson/ads/`) and is off, so the bot doesn't offer ads; owners who ask are told they're

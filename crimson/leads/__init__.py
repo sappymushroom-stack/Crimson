@@ -4,7 +4,8 @@ when one says yes builds the website with Claude. Video ads are a separate part,
   finder.py    finds businesses: OpenStreetMap listings, web search (Claude), then each business's own website
   mail.py      the mailbox: send (SMTP), read replies (IMAP). Opt-outs and bounces are permanent.
   writer.py    Claude: first email, follow-up, reading replies and answering them
-  maker.py     after a yes: the website builder (one HTML file + a picture of it)
+  maker.py     after a yes: the website builder (one HTML file + pictures of it), then the client's changes and photos
+  publish.py   puts a finished site online (Netlify), only when he runs `crimson leads publish ID`
   store.py     leads, settings, do-not-contact list (data/leads/, gitignored)
   bot.py       tick(): the scheduler the server runs; the daily report and the call list
 

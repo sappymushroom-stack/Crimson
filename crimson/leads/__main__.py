@@ -11,9 +11,16 @@
   report              today's report and call list
   show ID             everything about one business, with the whole conversation
   called ID yes|no|later|stop     what happened when you phoned
-  build ID            build the website (or rebuild it) now
-  open ID             look at what was built
-  deliver ID          email the client what was built (look first)
+  build ID            build the website now (or make the changes that are waiting)
+  change ID "words"   change the site, e.g. what the owner told you on the phone ("hours are Mon-Fri 8-5")
+  photo ID FILE...    add the owner's photos to the site (then: change ID "use the new photos")
+  undo ID             go back to the version before the last change
+  open ID             look at the site in your browser
+  deliver ID          email the client pictures of the site (look first)
+  publish ID [--anyway]           put the site online (Netlify); again after changes to update it
+  unpublish ID        take it offline
+  domain ID name.com  use the client's own domain; prints what to set at their domain company
+  netlify             check the Netlify sign-in
   done ID             you've handled what it asked you for
   areas "City, ST" ...            where to look
   set offer|price "words"         what you sell and for how much (video ads: crimson ads)
@@ -23,7 +30,7 @@ import json
 import subprocess
 import sys
 
-from . import bot, finder, mail, store
+from . import bot, finder, mail, maker, publish, store
 
 
 def need(lead_id):
@@ -57,6 +64,8 @@ def main(args):
         for x in store.leads():
             if x.get("draft"):
                 print(f"\n#{x['id']} {x['name']} <{x['email']}>\nSubject: {x['draft']['subject']}\n\n{x['draft']['body']}\n{'-' * 60}")
+    elif cmd == "netlify":
+        print(publish.check())
     elif cmd == "report":
         print(bot.report())
     elif cmd == "areas" and rest:
@@ -67,7 +76,8 @@ def main(args):
         store.set_setting(**{rest[0]: min(int(rest[1]), 50)})
     elif cmd == "called" and len(rest) == 2:
         print("Noted:", bot.called(rest[0], rest[1])["name"])
-    elif cmd in ("skip", "show", "open", "deliver", "done", "build") and rest:
+    elif cmd in ("skip", "show", "open", "deliver", "done", "build", "change", "photo", "undo", "publish", "unpublish",
+                 "domain") and rest:
         x = need(rest[0])
         if cmd == "skip":
             store.update(x["id"], status="no", draft=None, note="Skipped by you.")
@@ -81,10 +91,31 @@ def main(args):
             print("It goes out within a few minutes." if store.settings()["sending"] else "It's ready, but sending is off.")
         elif cmd == "done":
             store.update(x["id"], needs_him="")
-        else:
-            from . import maker
-            print(maker.website(x))
+        elif cmd == "change" and rest[1:]:
+            req = bot._change_request(x, " ".join(rest[1:]), by="him")
+            req.pop("job", None)   # made right here, not by the bot as well
+            store.update(x["id"], **req)
+            print(maker.revise(store.get(x["id"])))
             store.update(x["id"], job={**(x.get("job") or {}), "website": "ready"})
+            print("Look with: crimson leads open", x["id"], "  (undo:", f"crimson leads undo {x['id']})")
+        elif cmd == "photo" and rest[1:]:
+            print("Added:", ", ".join(maker.add_photo(x, f) for f in rest[1:]))
+        elif cmd == "undo":
+            print(maker.undo(x))
+        elif cmd == "publish":
+            print("Live at", publish.publish(x["id"], anyway="--anyway" in rest))
+        elif cmd == "unpublish":
+            publish.unpublish(x["id"])
+            print("It's offline.")
+        elif cmd == "domain" and rest[1:]:
+            print(publish.domain(x["id"], rest[1]))
+        elif cmd == "build":
+            y = store.get(x["id"])
+            waiting = any(not c.get("done") for c in y.get("changes") or [])
+            print(maker.revise(y) if waiting else maker.website(y))
+            store.update(x["id"], job={**(y.get("job") or {}), "website": "ready"})
+        else:
+            print(__doc__)
     else:
         print(__doc__)
 
