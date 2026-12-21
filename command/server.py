@@ -1533,6 +1533,27 @@ def do_leads(kind):
     return 400, {"ok": False, "message": "Unknown leads action."}
 
 
+def do_cars(kind, a):
+    """The car deal finder (crimson/cars/). Read-only on Marketplace: it never messages sellers."""
+    from crimson.cars import store as cars_store, wants as car_wants
+    if kind == "car_search":
+        w = car_wants.save({k: v for k, v in a.items() if k != "type"}, merge=not a.get("fresh"))
+        if not w.get("cars") and not w.get("queries"):
+            return 400, {"ok": False, "message": "Tell me what kind of car first.", "say": True}
+        started = cars_bot.in_background()
+        return 200, {"ok": True, "message": ("Searching Marketplace now. It takes a few minutes; the report opens when it's done."
+                                             if started else "A car search is already running.")}
+    if kind == "cars_show":
+        return 200, {"ok": True, "message": "Opening the car report." if cars_bot.open_report() else "No car searches yet."}
+    if kind == "cars_watch":
+        on = bool(a.get("on"))
+        cars_store.set_setting(watch=on)
+        return 200, {"ok": True, "message": "I'll keep checking and tell you about new good deals." if on else "Stopped watching for cars."}
+    if kind == "cars_login":
+        return 200, {"ok": True, "message": cars_market.login()}
+    return 400, {"ok": False, "message": "Unknown car action."}
+
+
 def do_action(a):
     kind = a.get("type")
     if kind == "autoreply_on":
@@ -1576,6 +1597,8 @@ def do_action(a):
         return do_clips(kind, a)
     if str(kind).startswith("leads_") and kind not in LOOKUPS:
         return do_leads(kind)
+    if str(kind).startswith(("car_", "cars_")) and kind not in LOOKUPS:
+        return do_cars(kind, a)
     if kind == "restyle":
         return do_restyle(a)
     if kind == "undo_restyle":
@@ -1657,6 +1680,8 @@ from crimson import brief as daily_brief          # noqa: E402  (today / tomorro
 from crimson.reels import bot as reels_bot        # noqa: E402  (Instagram Reels bot, crimson/reels/)
 from crimson.clipper import bot as clips_bot      # noqa: E402  (YouTube clipper bot, crimson/clipper/)
 from crimson.leads import bot as leads_bot        # noqa: E402  (finds and emails businesses, crimson/leads/)
+from crimson.cars import bot as cars_bot          # noqa: E402  (Marketplace car deal finder, crimson/cars/)
+from crimson.cars import market as cars_market    # noqa: E402
 
 CHAT_HISTORY_FILE = os.path.join(HERE, "data", "command_history.json")
 
@@ -1710,6 +1735,7 @@ LOOKUPS = {
     "reels_status": lambda a: reels_bot.status(),
     "clips_status": lambda a: clips_bot.status(),
     "leads_status": lambda a: leads_bot.status(),
+    "cars_status": lambda a: cars_bot.status(),
 }
 
 
@@ -2078,6 +2104,7 @@ def main():
     threading.Thread(target=reels_bot.run_forever, daemon=True).start()  # Instagram Reels bot schedule
     threading.Thread(target=clips_bot.run_forever, daemon=True).start()  # YouTube clipper bot schedule
     threading.Thread(target=leads_bot.run_forever, daemon=True).start()  # leads bot schedule
+    threading.Thread(target=cars_bot.run_forever, daemon=True).start()   # car finder watch mode
     if BRAIN == "claude-code":
         with _warm_lock:
             warm_session()  # start warming Claude Code right away, before the first question

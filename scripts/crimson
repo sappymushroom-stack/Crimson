@@ -10,6 +10,7 @@
 #   crimson reels ...  the Instagram Reels bot (status, make, show, approve, reject, auto on|off)
 #   crimson clips ...  the YouTube clipper bot (status, scout, make, long, show, approve, learn, connect...)
 #   crimson leads ...  the leads bot: finds and emails businesses (status, report, drafts, on, off...)
+#   crimson cars ...   the car deal finder: asks what you want, rates Marketplace listings (new, search, status, watch)
 #   crimson ads ...    the ad maker: off until there is a Higgsfield key (status, on, off, price, plan, make)
 HERE="$HOME/Crimson"
 case "$1" in
@@ -18,6 +19,7 @@ case "$1" in
   reels)    shift; cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson.reels "$@" ;;
   clips)    shift; cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson.clipper "$@" ;;
   leads)    shift; cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson.leads "$@" ;;
+  cars)     shift; cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson.cars "$@" ;;
   ads)      shift; cd "$HERE" && exec "$HERE/.venv/bin/python" -m crimson.ads "$@" ;;
   ""|start) exec "$HERE/scripts/run.sh" ;;
   stop)     exec "$HERE/scripts/stop.sh" ;;

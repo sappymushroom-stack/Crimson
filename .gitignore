@@ -37,4 +37,5 @@ data/clipper/
 data/leads/
 # Ad maker: plans, videos and settings
 data/ads/
+data/cars/
 data/brief.json
