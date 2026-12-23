@@ -46,10 +46,45 @@ def chrome(url=FB + "/marketplace/"):
     return f"http://127.0.0.1:{PORT}"
 
 
+def _has_account(ctx):
+    """Is this Chrome signed in to Facebook? Only checks that the sign-in cookie is there; never reads it out."""
+    return any(c["name"] == "c_user" for c in ctx.cookies(FB))
+
+
+def signed_in():
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        return _has_account(p.chromium.connect_over_cdp(chrome()).contexts[0])
+
+
+def _to_front():
+    """Bring this Chrome forward: Crimson, the clipper and you each have one, and they all look alike."""
+    try:
+        from AppKit import NSRunningApplication
+        pids = subprocess.run(["pgrep", "-f", f"MacOS/Google Chrome --user-data-dir={PROFILE}"],
+                              capture_output=True, text=True).stdout.split()
+        for pid in pids:
+            app = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(pid))
+            if app:
+                app.activateWithOptions_(3)
+    except Exception:
+        pass   # the window is still there, just maybe behind another one
+
+
 def login():
-    chrome(FB + "/login/")
-    return ("Sign in to Facebook in the Chrome window that just opened. You only do this once; "
-            "then Crimson can read Marketplace for you.")
+    """Show Facebook's sign-in page in the car finder's Chrome, also when that Chrome was already open."""
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as p:
+        ctx = p.chromium.connect_over_cdp(chrome(FB + "/login/")).contexts[0]
+        if _has_account(ctx):
+            return "The car finder is already signed in to Facebook."
+        page = next((t for t in ctx.pages if "facebook.com" in t.url), None) or ctx.new_page()
+        if "/login" not in page.url:
+            page.goto(FB + "/login/", wait_until="domcontentloaded", timeout=45000)
+        page.bring_to_front()
+    _to_front()
+    return ("Sign in to Facebook in the Chrome window that's in front now. It's the car finder's own Chrome, so being "
+            "signed in in your normal Chrome doesn't count. You only do this once.")
 
 
 def _pause(lo=2.5, hi=5.5):
