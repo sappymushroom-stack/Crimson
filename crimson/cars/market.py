@@ -94,7 +94,8 @@ def _pause(lo=2.5, hi=5.5):
 def search_url(query, w):
     """Marketplace search address. No location: Facebook uses the one set on your account (change it on
     Marketplace itself, or set "location" to a Marketplace city name like nyc, or its number)."""
-    q = {"query": query, "category_id": "vehicles", "exact": "false", "sortBy": "creation_time_descend"}
+    # Facebook's own order (best match). Sorting by newest makes it mix in any car at all.
+    q = {"query": query, "category_id": "vehicles", "exact": "false"}
     for key, param in (("min_price", "minPrice"), ("max_price", "maxPrice"), ("max_miles", "maxMileage"),
                        ("min_year", "minYear"), ("max_year", "maxYear")):
         if w.get(key):
@@ -112,7 +113,8 @@ def _signed_out(page):
 
 CARD_JS = """() => {
   const out = {};
-  for (const a of document.querySelectorAll('a[href*="/marketplace/item/"]')) {
+  const main = document.querySelector('[role="main"]') || document.body;   // not the notifications list
+  for (const a of main.querySelectorAll('a[href*="/marketplace/item/"]')) {
     const m = a.getAttribute('href').match(/item\\/(\\d+)/);
     if (!m || out[m[1]]) continue;
     out[m[1]] = {id: m[1], card: a.innerText.split('\\n').map(s => s.trim()).filter(Boolean)};
@@ -135,7 +137,7 @@ def parse_card(c):
     lines = [l for l in c["card"] if l.lower() not in badges]
     prices = [l for l in lines if re.fullmatch(r"\$[\d,]+|FREE|Free", l)]
     rest = [l for l in lines if l not in prices]
-    miles = next((l for l in rest if re.search(r"\bmiles?\b|\bkm\b", l, re.I)), "")
+    miles = next((l for l in rest if re.fullmatch(r"[\d.,]+\s*k?\s*(miles?|km)\b.*", l, re.I)), "")
     rest = [l for l in rest if l != miles]
     title = rest[0] if rest else ""
     year = re.match(r"(19|20)\d\d", title)
@@ -155,10 +157,17 @@ def _read_search(page, query, w, scrolls=4):
                               "(or set a city: crimson cars set location spokane)")
     if out and not page.evaluate(CARD_JS):
         raise PermissionError("Facebook wants a sign-in. Run: crimson cars login")
+    # Read after every scroll: Facebook takes cards off the page once they're scrolled past.
+    found = {c["id"]: c for c in page.evaluate(CARD_JS)}
     for _ in range(scrolls):
-        page.mouse.wheel(0, random.randint(2200, 3200))
+        page.mouse.wheel(0, random.randint(1300, 1900))
         _pause(1.5, 3)
-    return [parse_card(c) for c in page.evaluate(CARD_JS)]
+        for c in page.evaluate(CARD_JS):
+            found.setdefault(c["id"], c)
+    cars = {}
+    for c in map(parse_card, found.values()):   # dealers post the same car several times: keep the first
+        cars.setdefault((c["title"].lower(), c["price"], c["place"]), c)
+    return list(cars.values())
 
 
 LISTING_JS = """() => {

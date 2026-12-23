@@ -58,7 +58,7 @@ def search(open_report=True):
         fresh = []
         for c in cards:
             old = seen.get(c["id"])
-            if old and old.get("price") == c.get("price") and old.get("rating"):
+            if old and old.get("price") == c.get("price") and old.get("rating") and old.get("wants") == w:
                 reused.append({**old, "still_listed": True})
             else:
                 fresh.append(c)
@@ -72,7 +72,7 @@ def search(open_report=True):
             store.log("rate_failed", id=item["id"], error=str(e)[:200])
             r = {"rating": 0, "verdict": "couldn't rate", "summary": str(e)[:200]}
         done = {**{k: item.get(k) for k in ("id", "url", "title", "price", "was", "place", "miles", "year", "facts",
-                                            "photos", "query")}, **r, "folder": folder.name,
+                                            "photos", "query")}, **r, "folder": folder.name, "wants": w,
                 "at": datetime.now().isoformat(timespec="seconds")}
         rated.append(done)
         _job["step"] = f"rated {len(rated)}"
@@ -205,7 +205,7 @@ def report_html(w, queries, total, results):
     e = html.escape
     cards = []
     for r in results:
-        pic = f'<img src="{e(r["id"])}/{e(r["photos"][0])}">' if r.get("photos") else '<div class="nopic">no photo</div>'
+        pic = f'<img src="../{e(r["folder"])}/{e(r["id"])}/{e(r["photos"][0])}">' if r.get("photos") else '<div class="nopic">no photo</div>'
         fair = r.get("fair_price") or []
         fair_s = f"Fair price (estimate): ${fair[0]:,}-${fair[1]:,}" if len(fair) == 2 and all(
             isinstance(x, (int, float)) for x in fair) else ""

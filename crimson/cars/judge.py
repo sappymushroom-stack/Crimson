@@ -61,8 +61,8 @@ Answer with ONLY JSON: {{"queries": ["...", "..."]}}""", timeout=180)
 
 def pick(w, cards, n):
     """Choose up to n search results to open, best first."""
-    if len(cards) <= n:
-        return cards
+    if not cards:
+        return []
     lines = [f"{c['id']}: {c['title']} | ${c['price'] or '?'}{' (was $' + str(c['was']) + ')' if c.get('was') else ''}"
              f" | {c['miles'] or '?'} mi | {c['place']}" for c in cards[:150]]
     got = _ask(f"""You help someone buy a used car. What they want:
@@ -77,7 +77,7 @@ and cars that aren't what they asked for: if they named a make or model, pick on
 Marketplace mixes in other cars. If they asked for a type of car, any model that fits is fine. Answer with ONLY JSON: {{"ids": ["...", "..."]}}""", timeout=300)
     by_id = {c["id"]: c for c in cards}
     chosen = [by_id[str(i)] for i in got.get("ids", []) if str(i) in by_id]
-    return chosen[:n] or cards[:n]
+    return chosen[:n]
 
 
 def rate(w, item, folder):
