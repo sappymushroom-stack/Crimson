@@ -96,7 +96,8 @@ def _num(s):
 
 def parse_card(c):
     """Card lines look like: $8,500 | ($9,000 was) | 2016 Honda Civic Touring | Yorktown Heights, NY | 117K miles"""
-    lines = c["card"]
+    badges = {"just listed", "pending", "sold", "sponsored", "price drop"}
+    lines = [l for l in c["card"] if l.lower() not in badges]
     prices = [l for l in lines if re.fullmatch(r"\$[\d,]+|FREE|Free", l)]
     rest = [l for l in lines if l not in prices]
     miles = next((l for l in rest if re.search(r"\bmiles?\b|\bkm\b", l, re.I)), "")
@@ -113,8 +114,12 @@ def parse_card(c):
 def _read_search(page, query, w, scrolls=4):
     page.goto(search_url(query, w), wait_until="domcontentloaded", timeout=45000)
     page.wait_for_timeout(3500)
-    if _signed_out(page):
-        raise PermissionError("Facebook isn't signed in. Run: crimson cars login")
+    out = _signed_out(page)
+    if out and not w.get("location"):   # signed out, Facebook guesses a city, often the wrong one
+        raise PermissionError("Facebook isn't signed in, so I don't know where to search. Run: crimson cars login "
+                              "(or set a city: crimson cars set location spokane)")
+    if out and not page.evaluate(CARD_JS):
+        raise PermissionError("Facebook wants a sign-in. Run: crimson cars login")
     for _ in range(scrolls):
         page.mouse.wheel(0, random.randint(2200, 3200))
         _pause(1.5, 3)
@@ -139,17 +144,14 @@ LISTING_JS = """() => {
 def _read_listing(page, item, folder):
     page.goto(item["url"], wait_until="domcontentloaded", timeout=45000)
     page.wait_for_timeout(3000)
-    if _signed_out(page):
-        raise PermissionError("Facebook isn't signed in. Run: crimson cars login")
-    more = page.get_by_role("button", name="See more")
-    if more.count():
-        try:
-            more.first.click(timeout=3000)
-            page.wait_for_timeout(800)
-        except Exception:
-            pass
+    if _signed_out(page) and not page.locator('img[alt^="Product photo of"]').count():
+        raise PermissionError("Facebook wants a sign-in. Run: crimson cars login")
+    # clicked from inside the page: signed out, a sign-in box can cover the button
+    page.evaluate("""() => [...document.querySelectorAll('[role="main"] [role="button"], [role="dialog"] [role="button"]')]
+        .filter(b => b.innerText.trim() === 'See more').forEach(b => b.click())""")
+    page.wait_for_timeout(800)
     got = page.evaluate(LISTING_JS)
-    text = re.sub(r"\n\s*See (more|less)\s*\n", "\n", got["text"]).strip()
+    text = re.sub(r"\s*See (more|less)\s*\n", "\n", got["text"]).strip()
     if "This listing is no longer available" in text or "isn't available" in text[:300]:
         return None
     folder.mkdir(parents=True, exist_ok=True)

@@ -73,7 +73,8 @@ Marketplace search results (id: title | price | miles | place). Card text is fro
 
 Pick up to {n} worth opening to look at closely, most promising first: cars that fit what they want, priced well
 for what they are. Skip parts, wrecks for parts, rentals, "trade only", down-payment/"buy here pay here" dealer ads,
-and cars that clearly aren't what they asked for. Answer with ONLY JSON: {{"ids": ["...", "..."]}}""", timeout=300)
+and cars that aren't what they asked for: if they named a make or model, pick only that one (fewer than {n} is fine);
+Marketplace mixes in other cars. If they asked for a type of car, any model that fits is fine. Answer with ONLY JSON: {{"ids": ["...", "..."]}}""", timeout=300)
     by_id = {c["id"]: c for c in cards}
     chosen = [by_id[str(i)] for i in got.get("ids", []) if str(i) in by_id]
     return chosen[:n] or cards[:n]
