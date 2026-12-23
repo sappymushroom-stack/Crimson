@@ -19,6 +19,7 @@
                          api: YouTube API (private until Google's audit); manual: hand each video to you
   login                  sign in to YouTube in Crimson's uploader Chrome (once)
   post-on-approve on|off post the moment you approve, instead of at the next posting time
+  music on|off           royalty-free Audio Library tracks under clips (off by default)
   connect                sign in to YouTube (one time; see crimson/clipper/SETUP.md)
   streamers              list the streamers and where it looks for their streams
   streamer add "Name" <url> [search words] | streamer off "Name" | streamer on "Name"
@@ -133,6 +134,9 @@ def main(args):
     elif cmd == "post-on-approve" and args[1:2] in (["on"], ["off"]):
         store.set_setting(post_on_approve=args[1] == "on")
         print("Post right after approval:", args[1])
+    elif cmd == "music" and args[1:2] in (["on"], ["off"]):
+        store.set_setting(library_music=args[1] == "on")
+        print("Royalty-free background music:", args[1])
     elif cmd == "upload" and args[1:2] == ["browser"]:
         from . import studio
         if not studio.signed_in():

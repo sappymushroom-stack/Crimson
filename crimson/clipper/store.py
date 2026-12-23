@@ -62,6 +62,7 @@ DEFAULTS = {
     "min_gap_hours": 2.5,
     "channel_url": "",      # your channel, e.g. https://www.youtube.com/@yourname (used to read your stats)
     "upload": "auto", "post_on_approve": False, "post_time": "05:30", "stock": 6,       # auto: the API when signed in, else manual. manual: always hand it to you.
+    "library_music": False, # royalty-free Audio Library tracks under clips (off: the owner doesn't want them)
     "streamers": STREAMERS,
 }
 

@@ -126,6 +126,20 @@ Reply with ONLY JSON:
     return ask(prompt, folder).get("moments", [])
 
 
+def _music_rules():
+    if not store.settings().get("library_music"):
+        return ("- music: always \"use\": false. The owner doesn't want royalty-free tracks (whatever the playbook says), so the\n"
+                "  stream's own sound carries the clip: pick a cut whose first second sounds strong (a yell, a line, a crash).")
+    return f"""- music: copyright-free background music from YouTube's Audio Library, mixed UNDER the stream audio (it ducks
+  when people talk). Use it only when it makes the clip land harder for this audience: emotional or wholesome
+  moments (Sad / Inspirational / Romantic), hype or chaos (Funky / Bright / Angry / Dark), suspense (Dramatic),
+  long quiet stretches. Skip it when the stream audio is already non-stop loud, when music is already playing
+  in the stream, or when it would undercut a joke's timing. Match the meaning and emotion of the moment.
+  mood: one of {", ".join(MOODS)}. genre: one of {", ".join(GENRES)} (Hip Hop & Rap and Dance & Electronic
+  suit most streamer clips; Cinematic for emotional ones). volume: "low" (talking-heavy), "medium", "high"
+  (few words). If the playbook above says what music works on our channel, follow it."""
+
+
 def plan_short(streamer, clip, folder, experiment=""):
     """With the frames in view: the exact cut and everything that goes on screen and on YouTube."""
     words = " ".join(f"[{s['start']:.1f}s] {s['text']}" for s in clip["transcript"])[:3000] or "(no clear speech)"
@@ -163,14 +177,7 @@ Plan the Short:
   On-screen text (hook, story cards) can't show emoji; put emoji in the title only. The hook must not just
   repeat what he says in the first seconds (the captions show that): add what the footage doesn't say.
 - captions: true to burn in word-by-word captions (almost always true when people talk).
-- music: copyright-free background music from YouTube's Audio Library, mixed UNDER the stream audio (it ducks
-  when people talk). Use it only when it makes the clip land harder for this audience: emotional or wholesome
-  moments (Sad / Inspirational / Romantic), hype or chaos (Funky / Bright / Angry / Dark), suspense (Dramatic),
-  long quiet stretches. Skip it when the stream audio is already non-stop loud, when music is already playing
-  in the stream, or when it would undercut a joke's timing. Match the meaning and emotion of the moment.
-  mood: one of {", ".join(MOODS)}. genre: one of {", ".join(GENRES)} (Hip Hop & Rap and Dance & Electronic
-  suit most streamer clips; Cinematic for emotional ones). volume: "low" (talking-heavy), "medium", "high"
-  (few words). If the playbook below says what music works on our channel, follow it.
+{_music_rules()}
 - title: the YouTube title, under 70 characters, names {streamer}. description: 1-2 lines. tags: 5-10.
 - score: 1-10, how well you think it will do. If it's not actually good, set "keep": false.
 Reply with ONLY JSON:
@@ -253,6 +260,7 @@ specific. Keep rules that are still working, drop ones the data contradicts. Wit
 POSTING TIME IS FIXED: the owner chose to post every day at 5:30 AM and keeps it that way. Don't suggest
 moving it or experiments about it; compare new 5:30 AM posts with other 5:30 AM posts, and find what makes a
 clip win at that hour (the clip itself: moment, hook, first second, story cards, length, music).
+{"" if store.settings().get("library_music") else "BACKGROUND MUSIC IS OFF: the owner doesn't want royalty-free tracks. Don't recommend adding them or test them."}
 Set streamer weights (0.2-3.0; higher = clip them more). Suggest ONE experiment to test next week.
 Reply with ONLY JSON:
 {{"summary": "3-4 sentences for the owner", "works": ["..."], "flops": ["..."], "fixes": ["..."],

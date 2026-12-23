@@ -38,6 +38,10 @@ the video, its thumbnail and a .txt with the title/description/tags land in `~/M
 title and description are on your clipboard, and YouTube Studio opens. Upload, paste, done.
 
 ## Music
+**Off since Dec 22 2026** (the owner doesn't want royalty-free tracks); `crimson clips music on` brings it back.
+YouTube's licensed trending sounds can only be added in its phone app: Studio on a computer has no picker for
+them, and a song mixed into the file gets a Content ID claim. When it's on:
+
 When Claude thinks music fits a clip (its emotion, its audience), the bot mixes in a track from YouTube's own
 Audio Library: "no attribution required" tracks only, so no copyright claims. It sits under the stream audio
 and ducks when people talk. The library grows on its own (Application Support/Crimson/clipper/music/,

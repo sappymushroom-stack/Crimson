@@ -134,7 +134,7 @@ def _qa(name, video, plan, work, k):
 
 def _music_for(m):
     """The director's music call -> a library track (downloads more of that mood if needed), or None."""
-    if not isinstance(m, dict) or not m.get("use") or not m.get("mood"):
+    if not store.settings().get("library_music") or not isinstance(m, dict) or not m.get("use") or not m.get("mood"):
         return None
     try:
         recent = [i["music"]["title"] for i in store.queue()[-6:] if i.get("music")]
