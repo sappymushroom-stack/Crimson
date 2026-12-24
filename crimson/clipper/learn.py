@@ -74,7 +74,7 @@ def sync_stats():
     if store.settings().get("upload") == "browser":   # Studio's own analytics: retention, swipe-aways, sources
         try:
             from . import studio
-            fresh = [i["video_id"] for i in items if store.age_days(i.get("posted_at")) <= 30]
+            fresh = [i["video_id"] for i in items if store.age_days(i.get("posted_at")) <= 14][-30:]   # enough to learn from
             for vid, text in studio.analytics(fresh).items():
                 ret.setdefault(vid, {})["studio"] = text
         except Exception as e:

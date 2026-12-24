@@ -20,6 +20,7 @@ from pathlib import Path
 
 from . import music, director, editor, learn, moments, scout, store, youtube, ytdl
 
+_running = set()   # names of the background jobs going right now
 _busy = {"making": False, "posting": False, "batch": False, "failed_at": 0, "what": ""}
 _lock = threading.Lock()
 
@@ -300,8 +301,13 @@ def in_background(fn, *args, announce=True):
             store.log("make_failed", what=getattr(fn, "__name__", "?"), error=str(e)[:300])
             if announce:
                 notify(f"Clipper: {str(e)[:150]}")
-    if _busy["making"]:
-        return False
+        finally:
+            _running.discard(name)
+    name = getattr(fn, "__name__", "?")
+    with _lock:   # never two of the same job: ten analytics checkups at once froze the Mac on Dec 23 2026
+        if _busy["making"] or name in _running:
+            return False
+        _running.add(name)
     threading.Thread(target=go, daemon=True).start()
     return True
 
@@ -493,10 +499,10 @@ def tick():
     _stay_awake()
     _quiet(cleanup)
     if not _busy["making"]:
-        if scout.due():
-            return "scouting" if in_background(scout.scan, announce=False) else "busy"
-        if learn.stats_due():   # twice a week: read the analytics, then the review
-            return "checkup" if in_background(learn.checkup, announce=False) else "busy"
+        if scout.due() and in_background(scout.scan, announce=False):
+            return "scouting"
+        if learn.stats_due() and in_background(learn.checkup, announce=False):   # twice a week: analytics, then the review
+            return "checkup"
 
     q = store.queue()
     cooling = time.time() - _busy["failed_at"] < 900   # a dry stream is common now (re-mining): retry soon
@@ -504,7 +510,7 @@ def tick():
                     and i.get("qa_pass", True)]   # backups that failed the last check don't count as stock
     now = datetime.now()
     long_time = (s["long_per_week"] > 0 and now.weekday() == s["long_day"] and now.hour >= max(0, s["long_hour"] - 4))
-    if not _busy["making"] and not cooling:
+    if not _busy["making"] and not cooling and not _running:   # one heavy job at a time (posting still goes ahead)
         if long_time and not _long_this_week():
             in_background(make_long)
         elif len(shorts_ready) < max(s["shorts_per_day"], s.get("stock", 6)):   # keep a few days' worth ready
