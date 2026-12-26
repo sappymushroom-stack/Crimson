@@ -52,7 +52,9 @@ def chrome(url=STUDIO):
 
 
 def _browser(p):
-    b = p.chromium.connect_over_cdp(chrome())
+    # is_local: this Chrome is on this Mac, so it reads files off the disk itself. Without it Playwright sends
+    # them through the connection and refuses anything over 50 MB (the weekly compilation is about 400).
+    b = p.chromium.connect_over_cdp(chrome(), is_local=True)
     return b, (b.contexts[0] if b.contexts else b.new_context())
 
 
