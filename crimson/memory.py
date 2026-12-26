@@ -1,9 +1,5 @@
-"""Crimson's long-term memory, kept in plain files you can read and edit yourself.
-
-  data/memory.json    facts Crimson has been asked to remember ("remember that my gym is at 6")
-  data/history.json   the last few exchanges, so a restart picks up where you left off
-
-Both are gitignored. Delete them to wipe Crimson's memory.
+"""Facts Crimson has been asked to remember ("remember that my gym is at 6"), kept in data/memory.json.
+It's a plain, gitignored file: read or edit it yourself, or delete it to wipe Crimson's memory.
 """
 import json
 import threading
@@ -12,8 +8,6 @@ import time
 from . import config
 
 MEMORY_FILE = config.DATA_DIR / "memory.json"
-HISTORY_FILE = config.DATA_DIR / "history.json"
-KEEP_EXCHANGES = int(config.get("MEMORY_KEEP_EXCHANGES", "15"))
 _lock = threading.Lock()
 
 
@@ -55,22 +49,3 @@ def forget(text):
         _write(MEMORY_FILE, keep)
     gone = len(items) - len(keep)
     return f"Forgot {gone} item{'s' if gone != 1 else ''}." if gone else "Nothing matched, so nothing was forgotten."
-
-
-def prompt_section():
-    items = facts()
-    if not items:
-        return ""
-    lines = "\n".join(f"- {t}" for t in items)
-    return f"\n\nThings the user asked you to remember (from earlier sessions):\n{lines}"
-
-
-# ------------------------------------------------------------------ conversation history
-def load_history():
-    h = _read(HISTORY_FILE, [])
-    return [(r, t) for r, t in h if r in ("user", "assistant")][-KEEP_EXCHANGES * 2:]
-
-
-def save_history(history):
-    with _lock:
-        _write(HISTORY_FILE, [list(x) for x in history[-KEEP_EXCHANGES * 2:]])
