@@ -247,7 +247,7 @@ Reply with ONLY JSON: {{"results": [{{"id": "", "checked": true if you really se
             if mail and x["status"] == "call" and not x.get("bounced") and not store.is_blocked({"email": mail}):
                 new |= {"email": mail, "status": "new"}
         else:
-            new["issues"] = ["no website that I could find"]
+            new.update(website="", issues=["no website that I could find"])
         store.update(x["id"], **new)
 
 

@@ -10,6 +10,8 @@ from pathlib import Path
 
 from . import claude, finder, store
 
+DEAD = "their listed web address doesn't work any more"   # as finder.check_site words it
+
 
 def pictures(url, folder):
     """phone.jpg and computer.jpg of the top of their home page. The page can't reach this Mac or the home network."""
@@ -29,9 +31,10 @@ def pictures(url, folder):
     with sync_playwright() as p:
         b = p.chromium.launch(channel="chrome", headless=True)
         try:
-            for name, size, phone in (("phone.jpg", (390, 1700), True), ("computer.jpg", (1280, 1500), False)):
-                ctx = b.new_context(viewport={"width": size[0], "height": size[1]}, is_mobile=phone, has_touch=phone,
-                                    service_workers="block", accept_downloads=False)
+            for name, size, phone in (("phone.jpg", (390, 844), True), ("computer.jpg", (1280, 1500), False)):
+                # Many sites (Wix and others) send their phone version only to a browser that says it's a phone.
+                like = {**p.devices["Pixel 7"], "device_scale_factor": 2} if phone else {}
+                ctx = b.new_context(**{**like, "viewport": {"width": size[0], "height": size[1]}}, service_workers="block", accept_downloads=False)
                 ctx.route("**/*", guard)
                 ctx.route_web_socket("**/*", lambda ws: ws.close())
                 tab = ctx.new_page()
@@ -48,7 +51,24 @@ def pictures(url, folder):
 
 def review(x):
     """Check one business before its first email. Saves what's really wrong (issues), or marks it not worth writing to."""
-    has_site = bool(x["website"]) and "their listed web address doesn't work any more" not in x["issues"]
+    if DEAD in x["issues"] and not x.get("looked"):   # the listing may just be wrong or old: search for their real site
+        finder.look_up([x])
+        x = store.get(x["id"])
+        if x["status"] != "new":
+            return False
+    own = store.domain(x["email"])
+    if not x["website"] and own and own not in store.SHARED:   # their email has its own web address: is a site there?
+        for url in (f"https://{own}", f"https://www.{own}"):
+            if finder._loads(url):
+                x = {**x, "website": url, "issues": []}
+                store.update(x["id"], website=url, issues=[])
+                break
+    twin = next((y for y in store.leads() if not x["website"] and y["website"] and y["area"] == x["area"]
+                 and y["name"].lower().startswith(x["name"].lower())), None)
+    if twin:   # "The Nail Room" and "The Nail Room - Bearden": they do have a site
+        store.update(x["id"], reviewed=store.now(), verdict=f"Looks like the same business as #{twin['id']}, which has a website.")
+        return False
+    has_site = bool(x["website"]) and DEAD not in x["issues"]
     with tempfile.TemporaryDirectory() as tmp:
         shots = []
         if has_site:
@@ -66,6 +86,7 @@ problems: 0-3 things in the PICTURES that would really cost them customers, each
 check by opening the site, most serious first. Good ones: text too small to read on a phone, the page is wider than the
 phone, no phone number or hours in sight, words on top of each other, a clearly dated look, a "coming soon" page.
 - Only what you can see. Blank areas, missing pictures, cookie notices and pop-ups may just be our picture: don't count them.
+- Only say the page is cut off or too wide if the phone picture clearly shows words sliced at the right edge.
 - An old year in the footer isn't a problem on its own. Neither is a matter of taste.
 - Found by a program, only use what the pictures agree with: {json.dumps(x['issues'])}
 - A site that works and looks decent has NO problems. Say so; most do.
