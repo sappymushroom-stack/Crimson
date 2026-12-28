@@ -19,6 +19,8 @@ MAX_AGE_DAYS = 21
 MAX_PASSES = 3              # a long stream holds more than 3 clips: go back for more (used moments are skipped)
 REMINE_MIN_S = 2 * 3600    # only streams this long are worth a second or third pass
 WINDOWS = 10
+FAIL_REST_S = 3 * 3600     # a download that failed: leave that stream alone this long
+MAX_FAILS = 4               # and give up on it after this many
 
 
 # ---------------------------------------------------------------- which stream to mine next
@@ -32,6 +34,23 @@ def mark_mined(stream_id, **info):
         e.update(info)
         e["passes"] = e.get("passes", 1) + 1     # older entries (no count yet) were mined once
         e["mined_at"] = store.now()
+        e.pop("fails", None)
+        e.pop("failed_at", None)
+
+
+def mark_failed(stream_id, **info):
+    """The stream couldn't be read. That isn't a look at it; it just rests before the next try."""
+    with store.locked(store.SOURCES, {}) as s:
+        e = s.setdefault(stream_id, {"mined_at": "", "used": [], "passes": 0})
+        e.update(info)
+        e["fails"], e["failed_at"] = e.get("fails", 0) + 1, time.time()
+
+
+def mark_passed(stream_id, spans):
+    """Moments Claude saw and turned down: the next look skips them and finds new ones."""
+    with store.locked(store.SOURCES, {}) as s:
+        e = s.setdefault(stream_id, {"mined_at": "", "used": [], "passes": 0})
+        e.setdefault("passed", []).extend([a, b] for a, b in spans)
 
 
 def mark_dry(stream_id):
@@ -43,7 +62,7 @@ def mark_dry(stream_id):
 
 def mark_used(stream_id, start, end):
     with store.locked(store.SOURCES, {}) as s:
-        s.setdefault(stream_id, {"mined_at": store.now(), "used": []})["used"].append([start, end])
+        s.setdefault(stream_id, {"mined_at": store.now(), "used": [], "passes": 0})["used"].append([start, end])
 
 
 def _age_ok(date):
@@ -74,7 +93,9 @@ def fresh_streams(name, cfg):
             if not _age_ok(e["date"]):
                 continue
             m = mined.get(e["id"])
-            if not m:
+            if m and (m.get("fails", 0) >= MAX_FAILS or time.time() - m.get("failed_at", 0) < FAIL_REST_S):
+                continue
+            if not m or not m.get("passes", 1):
                 out.append({**e, "streamer": name})
             elif not m.get("dry") and m.get("passes", 1) < MAX_PASSES and e["duration"] >= REMINE_MIN_S:
                 again.append({**e, "streamer": name})
@@ -158,8 +179,12 @@ def scan(stream, work):
     audio = ytdl.audio(stream["url"], store.SRC / f"{stream['id']}.audio")
     try:
         db = loudness(audio)
+        # A cut-off download (or one ffmpeg can only read the start of) must not look like a boring stream.
+        if len(db) < 0.7 * (info.get("duration") or 0):
+            raise RuntimeError(f"Only {len(db)} of {int(info['duration'])} seconds of the stream could be read.")
         info["duration"] = info.get("duration") or len(db)
-        used = _mined().get(stream["id"], {}).get("used", [])
+        m = _mined().get(stream["id"], {})
+        used = m.get("used", []) + m.get("passed", [])
         wins = hot_windows(db, info.get("heatmap") or [], used)
         for w in wins:
             w["transcript"] = editor.transcribe_range(audio, w["start"], w["end"])

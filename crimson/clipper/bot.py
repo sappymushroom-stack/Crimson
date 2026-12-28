@@ -95,30 +95,54 @@ def _new_job():
 
 def _make_shorts(streamer, n, url=None):
     stamp, work = _new_job()
+    director.check_claude(work)
     stream = _pick_stream(streamer, url)
     name = stream["streamer"]
     store.log("mining", streamer=name, title=stream["title"][:80], url=stream["url"])
-    wins, info = moments.scan(stream, work)
-    moments.mark_mined(stream["id"], streamer=name, title=stream["title"], url=stream["url"])
+    about = {"streamer": name, "title": stream["title"], "url": stream["url"]}
+    try:
+        wins, info = moments.scan(stream, work)
+    except Exception:
+        moments.mark_failed(stream["id"], **about)
+        raise
     if not wins:
+        moments.mark_mined(stream["id"], **about)
         moments.mark_dry(stream["id"])
         raise RuntimeError(f"Nothing stood out in {name}'s stream '{stream['title'][:50]}'.")
-    picks = director.pick_moments(name, info, wins, work, n=n)
+    # Claude being down raises here, before anything is marked: the stream keeps its place in line.
+    try:
+        picks = director.pick_moments(name, info, wins, work, n=n)
+    except director.ClaudeDown:
+        raise
+    except Exception:
+        moments.mark_failed(stream["id"], **about)
+        raise
     picks = sorted([p for p in picks if float(p.get("score", 0)) >= 6], key=lambda p: -float(p.get("score", 0)))[:n]
+    # Windows with no pick were turned down; the next look skips them.
+    moments.mark_passed(stream["id"], [(w["start"], w["end"]) for w in wins if not any(
+        float(p["start"]) < w["end"] and float(p["end"]) > w["start"] for p in picks)])
     if not picks:
-        moments.mark_dry(stream["id"])
+        moments.mark_mined(stream["id"], **about)
         raise RuntimeError(f"Claude didn't find a clip worth posting in '{stream['title'][:50]}'.")
     experiment = store.read(store.PLAYBOOK, {}).get("experiment", "")
-    made = []
+    made, down = [], None
     for k, m in enumerate(picks):
         try:
             item = _one_short(stamp, k, name, stream, m, work, experiment if k == 0 else "")
             if item:
                 made.append(item)
+            else:
+                moments.mark_passed(stream["id"], [(float(m["start"]), float(m["end"]))])
+        except director.ClaudeDown as e:
+            down = e
+            break
         except Exception as e:
             store.log("short_failed", streamer=name, error=str(e)[:300])
+    if down and not made:
+        raise down
+    moments.mark_mined(stream["id"], **about)
     if not made:
-        raise RuntimeError("Every clip from that stream failed to edit. See logs/clipper.log.")
+        raise RuntimeError("No clip from that stream was good enough. See logs/clipper.log.")
     return made
 
 

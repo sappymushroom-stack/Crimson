@@ -39,6 +39,19 @@ STYLE = """HOW SHORTS GET PUSHED (research, Dec 2026, plus our own channel's num
   anything sexual, or mocking a private person (bystanders, kids)."""
 
 
+class ClaudeDown(RuntimeError):
+    """Claude itself can't answer (signed out, usage limit, no internet): not the stream's fault."""
+
+
+_down = {"now": False}
+
+
+def check_claude(folder):
+    """After a ClaudeDown, ask something tiny before any more big downloads. Raises while it's still down."""
+    if _down["now"]:
+        ask('Reply with ONLY this JSON: {"ok": true}', folder, timeout=120)
+
+
 def ask(prompt, folder, timeout=900):
     """Ask Claude; returns the JSON object from its reply."""
     exe = find_claude()
@@ -56,7 +69,9 @@ def ask(prompt, folder, timeout=900):
         raise RuntimeError((out.stderr or out.stdout or "Claude Code failed")[:300]) from None
     text = res.get("result") or ""
     if res.get("is_error"):
-        raise RuntimeError(text[:300])
+        _down["now"] = True
+        raise ClaudeDown(text[:300])
+    _down["now"] = False
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         raise RuntimeError(f"Claude didn't answer in JSON: {text[:200]}")
