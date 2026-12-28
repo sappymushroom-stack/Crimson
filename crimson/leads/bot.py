@@ -10,8 +10,9 @@ from datetime import datetime
 
 from crimson import ads
 
-from . import finder, mail, maker, store, writer
+from . import finder, look, mail, maker, store, writer
 
+MAX_LOOKS = 25     # websites it looks at in one go to fill the day's emails (most turn out to be fine)
 MAX_ANSWERS = 5   # after this many automatic answers to one owner, he takes over
 
 
@@ -49,16 +50,27 @@ def write_drafts(limit=None):
     due = [x for x in store.leads("sent") if not x.get("draft") and not _ours(x, "followup")
            and x["history"] and store.age_days(x["history"][-1]["at"]) >= s["followup_days"]]
     fresh = sorted((x for x in store.leads("new") if not x.get("draft") and not x.get("sending") and x.get("tries", 0) < 3
-                    and (x["website"] or x.get("looked")) and _fits(x)),
-                   key=lambda x: -len(x["issues"]))
-    for x in (due + fresh)[:max(0, room)]:
+                    and (x["website"] or x.get("looked")) and (_fits(x) or not x.get("reviewed"))),
+                   key=lambda x: (-len(x["issues"]), x["id"]))
+    looks = 0
+    for x in due + fresh:
+        if made >= room or looks >= MAX_LOOKS:
+            break
         if store.is_blocked(x):
             continue
         try:
+            if x["status"] == "new" and not x.get("reviewed"):   # see their site with its own eyes first
+                looks += 1
+                if not look.review(x) and not (ads.is_on() and store.get(x["id"])["status"] == "new"):
+                    continue
+                x = store.get(x["id"])
             draft = writer.followup(x) if x["status"] == "sent" else writer.first(x)
         except Exception as e:
-            store.update(x["id"], tries=x.get("tries", 0) + 1)
             store.log("draft_failed", id=x["id"], error=str(e)[:200])
+            if "authenticate" in str(e):   # nothing wrong with this business, so don't count it against them
+                notify("Claude is signed out, so no emails were written. In Terminal, run: claude auth login")
+                break
+            store.update(x["id"], tries=x.get("tries", 0) + 1)
             continue
         with store.locked() as all_leads:   # only if they didn't answer while Claude was writing
             for y in all_leads:

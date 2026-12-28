@@ -2,6 +2,8 @@
 when one says yes builds the website with Claude. Video ads are a separate part, crimson/ads/, off for now.
 
   finder.py    finds businesses: OpenStreetMap listings, web search (Claude), then each business's own website
+  look.py      Claude looks at a picture of their website first: writes only if something's really wrong with it
+  setup.py     asks for the mailbox details and saves them in .env
   mail.py      the mailbox: send (SMTP), read replies (IMAP). Opt-outs and bounces are permanent.
   writer.py    Claude: first email, follow-up, reading replies and answering them
   maker.py     after a yes: the website builder (one HTML file + pictures of it), then the client's changes and photos

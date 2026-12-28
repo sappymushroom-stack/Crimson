@@ -12,7 +12,8 @@ from crimson.reels.director import find_claude
 MODEL = config.get("CRIMSON_LEADS_MODEL", "opus")
 
 
-def ask_text(prompt, web=False, timeout=900):
+def ask_text(prompt, web=False, timeout=900, images=()):
+    """images: JPEGs as base64, shown to Claude inside the message (so it still needs no tools)."""
     exe = find_claude()
     if not exe:
         raise RuntimeError("Claude Code isn't installed.")
@@ -22,10 +23,15 @@ def ask_text(prompt, web=False, timeout=900):
            "--tools", "WebSearch" if web else "", "--disable-slash-commands", "--no-session-persistence"]
     if web:
         cmd += ["--allowedTools", "WebSearch"]
+    if images:
+        cmd[cmd.index("json")] = "stream-json"
+        cmd += ["--input-format", "stream-json", "--verbose"]
+        parts = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": i}} for i in images]
+        prompt = json.dumps({"type": "user", "message": {"role": "user", "content": parts + [{"type": "text", "text": prompt}]}}) + "\n"
     with tempfile.TemporaryDirectory() as empty:
         out = subprocess.run(cmd, input=prompt, capture_output=True, text=True, timeout=timeout, cwd=empty, env=env)
     try:
-        res = json.loads(out.stdout)
+        res = json.loads(out.stdout.strip().split("\n")[-1] if images else out.stdout)
     except ValueError:
         raise RuntimeError((out.stderr or out.stdout or "Claude Code failed")[:300]) from None
     if res.get("is_error"):
@@ -33,9 +39,9 @@ def ask_text(prompt, web=False, timeout=900):
     return res.get("result") or ""
 
 
-def ask(prompt, web=False, timeout=900):
+def ask(prompt, web=False, timeout=900, images=()):
     """Same, but returns the JSON object in the answer."""
-    text = ask_text(prompt, web, timeout)
+    text = ask_text(prompt, web, timeout, images)
     m = re.search(r"\{.*\}", text, re.S)
     if not m:
         raise RuntimeError(f"Claude didn't answer in JSON: {text[:200]}")

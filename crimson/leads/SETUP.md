@@ -3,25 +3,19 @@
 It already finds businesses, writes emails and makes your call list. To let it send, it needs these.
 
 ## 1. A mailbox on your own domain
-Don't use your Gmail: Google bans unsolicited sales email and can close the account. Buy a domain, then a mailbox with a
-host whose terms allow cold business email (ask them first). Turn on SPF, DKIM and DMARC in the host's settings, or
-emails land in spam. Let the mailbox sit a couple of weeks with normal use before sending.
+Not Gmail or Google Workspace, and not Namecheap: their rules ban unsolicited sales email. Mailforge (mailforge.ai) allows
+it for businesses if every email has an opt-out and says who you are, which these do (its terms, section 3.4, checked
+Dec 27 2026). It sells domains too, at least 10 mailbox slots, around $30 a month plus about $14 a year for the domain.
+Use a separate domain for this, not one you care about. In Mailforge: Mailboxes > Export > CSV gives the email,
+password, SMTP host and IMAP host. New mailboxes should sit about two weeks (warm-up) before sending.
 
-## 2. Fill in `.env`
-Open `~/Crimson/.env` and add (never paste these in a chat):
+## 2. Connect it
+    crimson leads setup
 
-    LEADS_EMAIL=you@yourdomain.com
-    LEADS_EMAIL_PASSWORD=
-    LEADS_SMTP_HOST=        (your email host lists these two)
-    LEADS_IMAP_HOST=
-    LEADS_FROM_NAME=Your Name
-    LEADS_BUSINESS_NAME=    (optional)
-    LEADS_POSTAL_ADDRESS=   (required by law in every sales email; a PO box is fine)
+It asks for your name, mailing address (required by law in every sales email; a PO box is fine), and the four things from
+the CSV, saves them in `.env`, signs in, and sends you a test. Never paste the password in a chat.
 
 ## 3. Turn it on
-    crimson leads set price "websites start at $500"     (already set to this)
-    crimson leads areas "Your City, ST" "Next City, ST"  (optional)
-    crimson leads check      signs in, sends nothing
     crimson leads drafts     read what it would send
     crimson leads on
     crimson restart

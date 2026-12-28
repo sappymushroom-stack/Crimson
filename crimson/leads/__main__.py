@@ -1,6 +1,8 @@
 """Leads bot from the terminal:  crimson leads <command>
 
   status              what it's doing and what it needs
+  setup               connect your mailbox: asks a few questions, signs in, sends you a test
+  test YOU@EMAIL      send yourself one of the waiting emails
   check               test the mailbox sign-in (sends nothing)
   on | off            start or stop emailing people
   pause | resume      stop or restart the whole bot
@@ -30,7 +32,7 @@ import json
 import subprocess
 import sys
 
-from . import bot, finder, mail, maker, publish, store
+from . import bot, finder, mail, maker, publish, setup, store
 
 
 def need(lead_id):
@@ -44,6 +46,10 @@ def main(args):
     cmd, rest = (args[0] if args else "status"), args[1:]
     if cmd == "status":
         print(bot.status())
+    elif cmd == "setup":
+        setup.run()
+    elif cmd == "test" and rest:
+        setup.test(rest[0])
     elif cmd == "check":
         print(mail.check())
     elif cmd == "on":
