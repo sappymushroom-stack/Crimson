@@ -1,6 +1,7 @@
 """The schedule: tick() runs every few minutes inside the Crimson server.
 
-  every tick   read replies, answer them, build for the ones who said yes, send at most one new email
+  every tick   read replies, answer them (and book video meetings), send at most one new email, build one website: owners who
+               said yes or booked a meeting first, then everyone who has been contacted; email the pictures after a yes
   once a day   find businesses in the next area, write drafts, and at report_hour write the daily report
 """
 import re
@@ -11,7 +12,7 @@ from datetime import datetime
 
 from crimson import ads
 
-from . import claude, finder, look, mail, maker, store, writer
+from . import claude, finder, look, mail, maker, meet, store, writer
 
 MAX_LOOKS = 25     # websites it looks at in one go to fill the day's emails (most turn out to be fine)
 _down = {"until": 0}   # Claude is down: no website building before this time
@@ -82,6 +83,16 @@ def write_drafts(limit=None):
     return made
 
 
+def rewrite():
+    """The waiting first emails, written again (after the offer changed). A failure keeps the old one."""
+    n = 0
+    for x in store.leads("new"):
+        if (x.get("draft") or {}).get("kind") == "first":
+            store.update(x["id"], draft=writer.first(x))
+            n += 1
+    return n
+
+
 # ---------------------------------------------------------------- replies
 def answer_replies():
     for x in store.leads():
@@ -120,8 +131,17 @@ def answer_replies():
         elif meaning == "call":
             change["needs_him"] = change["needs_him"] or "They'd like a phone call."
         s = store.settings()
-        if d.get("reply") and meaning != "stop":
-            reply = {"kind": "reply", "subject": _re(x), "body": d["reply"]}
+        extra, files = "", []
+        if meaning not in ("stop", "no"):
+            if meaning not in ("changes", "approve") and d.get("changes") and (x.get("job") or {}).get("website") == "ready":
+                change.update(_change_request(x, d["changes"], by="details"))   # e.g. "yes, and we're open 9 to 5"
+            extra, files = _meeting(x, d, change)
+            if meaning == "meet" and x["status"] == "no":
+                change["status"] = "replied"   # they changed their mind
+        elif x.get("meeting") and not x["meeting"].get("over"):
+            change.update(meeting=None, needs_him=f"They're out. Take the meeting off your calendar ({x['meeting']['said']}).")
+        if (d.get("reply") or extra) and meaning != "stop":
+            reply = {"kind": "reply", "subject": _re(x), "body": "\n\n".join(t for t in (d.get("reply"), extra) if t), "files": files}
             auto = s["auto_reply"] and len(_ours(x, "reply")) < MAX_ANSWERS
             change["draft" if auto else "suggested"] = reply
             if not auto:
@@ -132,8 +152,56 @@ def answer_replies():
                     y.update(change)
                     y["history"].append({"at": store.now(), "who": "note", "text": f"{meaning}: {d.get('summary', '')}"})
         store.log("understood", id=x["id"], name=x["name"], meaning=meaning)
-        if meaning in ("yes", "call", "approve") or change["needs_him"]:
+        if change.get("meeting"):
+            notify(f"Video meeting booked with {x['name']}: {meet.mine({**x, **change})}. See their site first: crimson leads open {x['id']}")
+        elif meaning in ("yes", "call", "approve") or change["needs_him"]:
             notify(f"{x['name']}: {d.get('summary') or meaning}")
+
+
+def _meeting(x, d, change):
+    """Books, moves or calls off the video meeting. Adds to `change`; returns what the reply must also say, and files."""
+    if d.get("cancel_meeting") is True and x.get("meeting"):
+        change["meeting"] = None
+        change["needs_him"] = change["needs_him"] or f"They called off the meeting ({x['meeting']['said']}). Take it off your calendar."
+        return "", []
+    if d["meaning"] == "meet" or d.get("meet_at"):   # make sure there's something to show
+        change["job"] = {"website": "todo", **(x.get("job") or {}), **(change.get("job") or {})}
+    if not d.get("meet_at"):
+        return "", []
+    t = meet.pick(x, d["meet_at"])
+    if not t:
+        free, days = meet.open_times(x), {}
+        for f in free:
+            if f.hour >= 10:
+                days.setdefault(f.date(), f)
+        two = [meet.say(f, meet.zone(x)) for f in list(days.values())[:2]]
+        if not two:
+            change["needs_him"] = change["needs_him"] or "They want a video meeting, but no open time fits. Suggest one."
+            return "I'll get back to you with a time that works.", []
+        return "I can't do that exact time, sorry. Would " + " or ".join(two) + " work instead?", []
+    if x.get("meeting") and meet.start_of(x) == t:
+        return f"We're still on for {x['meeting']['said']}.", []
+    change["meeting"], text, files = meet.book(x, t)
+    if x.get("meeting") and x["meeting"].get("on_calendar"):
+        change["needs_him"] = change["needs_him"] or f"They moved the meeting. Delete the old one from your calendar ({x['meeting']['said']})."
+    elif not change["meeting"]["on_calendar"]:
+        change["needs_him"] = change["needs_him"] or f"Put the meeting on your calendar yourself: {meet.mine({**x, **change})}."
+    return text, files
+
+
+def meetings_soon():
+    """A nudge 20 minutes before a meeting, and afterwards a question about how it went."""
+    for x in store.leads():
+        m = x.get("meeting")
+        if not m or x["status"] in ("optout", "no"):
+            continue
+        mins = (meet.start_of(x) - datetime.now().astimezone()).total_seconds() / 60
+        if 0 < mins <= 20 and not m.get("nudged"):
+            store.update(x["id"], meeting={**m, "nudged": True})
+            notify(f"Video meeting with {x['name']} in {int(mins)} minutes. Their site: crimson leads open {x['id']}. Room: {meet.link()}")
+        elif mins < -45 and not m.get("over"):
+            store.update(x["id"], meeting={**m, "over": True},
+                         needs_him=f"How did the video meeting go? crimson leads called {x['id']} yes (or no) \"what they said\"")
 
 
 def _change_request(x, text, by="owner"):
@@ -141,7 +209,7 @@ def _change_request(x, text, by="owner"):
     changes = list(x.get("changes") or []) + [{"at": store.now(), "by": by, "text": str(text)[:3000]}]
     rounds = len({c["at"][:10] for c in changes if c.get("by") == "owner"})
     out = {"changes": changes}
-    if by == "him" or rounds <= maker.MAX_ROUNDS:
+    if by != "owner" or rounds <= maker.MAX_ROUNDS:
         out["job"] = {**(x.get("job") or {}), "website": "change"}
     else:
         out["needs_him"] = (f"They've asked for changes {rounds} times. To make these too: crimson leads build {x['id']}")
@@ -200,11 +268,13 @@ def send_next():
 
 # ---------------------------------------------------------------- building for clients
 def build_next():
+    """One website per tick: owners who said yes, then booked meetings (soonest first), then everyone else who was contacted."""
     if time.time() < _down["until"]:
         return
-    for x in store.leads("won"):
+    order = lambda x: (x["status"] != "won", (x.get("meeting") or {}).get("at") or "9", int(x["id"]))
+    for x in sorted(store.leads("won", "replied", "sent", "call"), key=order):
         for what, state in (x.get("job") or {}).items():
-            if state not in ("todo", "change"):
+            if state not in ("todo", "change") or (x["status"] == "call" and x.get("bounced")):
                 continue
             tries = x.get(f"{what}_tries", 0) + 1
             try:
@@ -226,11 +296,41 @@ def build_next():
             except Exception as e:
                 store.log("build_failed", id=x["id"], what=what, error=str(e)[:300])
                 done, text = ("failed" if tries >= 3 else state), f"Building the {what} for {x['name']} failed: {str(e)[:100]}"
-            job = {**(store.get(x["id"]).get("job") or {}), what: done}
-            store.update(x["id"], job=job, note=text, **{f"{what}_tries": 0 if done == "ready" else tries})
-            if done != "todo":
+            now = store.get(x["id"])
+            job = {**(now.get("job") or {}), what: done}
+            store.update(x["id"], job=job, note=text, **{f"{what}_tries": 0 if done == "ready" else tries},
+                         **({"ready_at": store.now()} if done == "ready" and what == "website" else {}))
+            if done != "todo" and (now["status"] == "won" or now.get("meeting")):   # the rest are in the report
                 notify(text)
             return
+
+
+def deliver_ready():
+    """After a yes, email the owner pictures of their site (and again after changes), if it passes a last look."""
+    s = store.settings()
+    if not (s["auto_deliver"] and s["auto_reply"] and s["sending"]) or mail.missing() or time.time() < _down["until"]:
+        return
+    for x in store.leads("won"):
+        ready = x.get("ready_at") or ""
+        if ((x.get("job") or {}).get("website") != "ready" or not x.get("email") or not ready or x.get("draft") or x.get("unread")
+                or ready <= max(x.get("delivered") or "", x.get("held") or "")):
+            continue
+        try:
+            maker.pictures(x)
+            bad = look.broken(maker.folder(x))
+            if not bad:
+                deliver(x["id"])
+                return
+            why = f"I didn't send their website because it looks broken: {bad} Fix: crimson leads change {x['id']} \"words\", then deliver {x['id']}"
+        except claude.ClaudeDown:
+            _down["until"] = time.time() + 1800
+            return
+        except Exception as e:
+            store.log("deliver_failed", id=x["id"], error=str(e)[:200])
+            why = f"I couldn't send their website: {str(e)[:120]}. Try: crimson leads deliver {x['id']}"
+        store.update(x["id"], held=store.now(), needs_him=why)
+        notify(f"{x['name']}: {why}")
+        return
 
 
 def files_for(x):
@@ -239,8 +339,10 @@ def files_for(x):
 
 
 def deliver(lead_id):
-    """He's looked at it and said yes: email the client the picture of the site and/or the video."""
+    """Email the client the pictures of the site and/or the video."""
     x = store.get(lead_id)
+    if x and (maker.folder(x) / "index.html").exists() and not (maker.folder(x) / "preview.png").exists():
+        maker.pictures(x)
     files = files_for(x) if x else []
     if not files:
         raise RuntimeError("There's nothing built for that one yet.")
@@ -260,6 +362,8 @@ def deliver(lead_id):
             + ("\n\nA few details are still blank (in [brackets]): " + ", ".join(g.strip("[]") for g in gaps[:6])
                + ". Send them over and I'll fill them in." if gaps else "")
             + "\n\nHave a look and tell me what you'd change, or if it's good to go."
+            + (f" I'll walk you through it on {x['meeting']['said']}." if x.get("meeting") and not x["meeting"].get("over") else
+               " I can also walk you through it on a short video call, if you tell me a day that suits.")
             + ("" if live else " Nothing goes live until you're happy with it."))
     store.update(lead_id, delivered=store.now(), draft={"kind": "delivery", "subject": _re(x), "files": files, "body": body})
     return x
@@ -291,9 +395,12 @@ def called(lead_id, result, said=""):
                 if y["id"] == x["id"]:
                     y["history"].append({"at": store.now(), "who": "them", "kind": "phone", "text": f"(on the phone) {said[:3000]}"})
     if result == "yes":
-        store.update(lead_id, status="won", job={"website": "todo", **(x.get("job") or {})}, note="Said yes on the phone.")
+        job = {"website": "todo", **(x.get("job") or {})}
+        more = _change_request(x, said, by="phone") if said and job["website"] == "ready" else {}   # a draft was already built
+        store.update(lead_id, status="won", **{"job": job, **more}, note="Said yes on the phone.")
     elif result == "later":
-        store.update(lead_id, listed="", note="Asked to be called another time.")
+        job = {"website": "todo", **(x.get("job") or {})} if store.settings()["build_ahead"] else x.get("job")
+        store.update(lead_id, listed="", job=job, note="Asked to be called another time. A draft site gets built to show them.")
     elif result in ("no", "stop"):
         if result == "stop":
             store.block(x, "asked to stop (phone)")
@@ -334,7 +441,16 @@ def report():
     if not s["sending"]:
         need = mail.missing()
         out += ["", f"**Sending is off.** {sum(bool(x.get('draft')) for x in everyone)} drafts are waiting. "
-                + ("Still needed: " + ", ".join(need) if need else "Turn it on with `crimson leads on`.")]
+                + ("Still needed: " + ", ".join(need) if need else f"It starts by itself on {s['send_from']}." if s["send_from"] else
+                   "Turn it on with `crimson leads on`.")]
+    coming = sorted((x for x in everyone if x.get("meeting") and not x["meeting"].get("over") and x["status"] not in ("no", "optout")),
+                    key=meet.start_of)
+    if coming:
+        out += ["", "## Video meetings (your time)"] + [f"- **{meet.mine(x)}** {x['name']} (#{x['id']}). Their site: `crimson leads open {x['id']}`"
+                                                        for x in coming]
+    built = [x for x in everyone if x["status"] != "won" and new(x.get("ready_at") or "2000-01-01T00:00:00")]
+    if built:
+        out += ["", "## Draft sites built"] + [f"- {x['name']}, {x['area']}: `crimson leads open {x['id']}`" for x in built]
     needs = [x for x in everyone if x.get("needs_him")]
     if needs:
         out += ["", "## Needs you"] + [f"- **{x['name']}** (#{x['id']}): {x['needs_him']} {store.show_phone(x['phone'])}" for x in needs]
@@ -376,9 +492,14 @@ def status():
     parts = [f"Leads bot is {'on' if s['enabled'] else 'paused'}, sending is {'on' if s['sending'] else 'off'}.",
              f"{len(everyone)} businesses found, {sum(bool(_ours(x, 'first')) for x in everyone)} emailed, {n('replied')} talking, "
              f"{n('won')} said yes, {n('no', 'optout')} said no, {sum(bool(x.get('bounced')) for x in everyone)} bounced.",
+             f"{sum((store.SITES / x['id'] / 'index.html').exists() for x in everyone)} websites built. "
              f"{sum(bool(x.get('draft')) for x in everyone)} drafts waiting, {n('call')} to phone. Limit today: {cap()} new emails."]
     if need:
         parts.append("Before it can email: " + ", ".join(need) + ".")
+    elif s["send_from"] and not s["sending"]:
+        parts.append(f"Emailing starts by itself on {s['send_from']}.")
+    parts += [f"Video meeting: {x['name']}, {meet.mine(x)}." for x in everyone if x.get("meeting") and not x["meeting"].get("over")
+              and x["status"] not in ("no", "optout")][:5]
     parts += [f"Needs him: {x['name']}, {x['needs_him']}" for x in everyone if x.get("needs_him")][:5]
     parts += [f"Client: {x['name']}, " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items())
               + _online(x) for x in store.leads("won")][:8]
@@ -393,6 +514,10 @@ def tick():
     with store.only_one("tick") as mine:
         if not mine:
             return "already running"
+        if s["send_from"] and s["send_from"] <= store.today() and not mail.missing():   # the mailbox has warmed up
+            store.set_setting(sending=True, send_from="")
+            notify("Your mailbox is warmed up, so I've started emailing businesses.")
+        meetings_soon()
         if not mail.missing():
             try:
                 mail.read_replies()
@@ -400,6 +525,7 @@ def tick():
                 store.log("mailbox_failed", error=str(e)[:300])
                 return "mailbox problem"   # never send while opt-outs can't be read
             answer_replies()
+        deliver_ready()
         send_next()
         build_next()
         h = datetime.now().hour

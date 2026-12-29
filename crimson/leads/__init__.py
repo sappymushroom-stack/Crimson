@@ -1,12 +1,13 @@
-"""Leads bot: finds small businesses, emails the owners about a website, talks to the ones who answer, and
-when one says yes builds the website with Claude. Video ads are a separate part, crimson/ads/, off for now.
+"""Leads bot: finds small businesses, emails the owners about a website, builds a draft site for
+each one it contacted, talks to the ones who answer, books video meetings to show it, and emails pictures after a yes. Video ads are a separate part, crimson/ads/, off for now.
 
   finder.py    finds businesses: OpenStreetMap listings, web search (Claude), then each business's own website
   look.py      Claude looks at a picture of their website first: writes only if something's really wrong with it
   setup.py     asks for the mailbox details and saves them in .env
   mail.py      the mailbox: send (SMTP), read replies (IMAP). Opt-outs and bounces are permanent.
   writer.py    Claude: first email, follow-up, reading replies and answering them
-  maker.py     after a yes: the website builder (one HTML file + pictures of it), then the client's changes and photos
+  meet.py      video meetings: open times in the owner's time zone, confirmation, invite, the Mac's calendar
+  maker.py     the website builder (one HTML file + pictures of it), then the client's changes and photos
   publish.py   puts a finished site online (Netlify), only when he runs `crimson leads publish ID`
   store.py     leads, settings, do-not-contact list (data/leads/, gitignored)
   bot.py       tick(): the scheduler the server runs; the daily report and the call list

@@ -12,21 +12,33 @@ password, SMTP host and IMAP host. New mailboxes should sit about two weeks (war
 ## 2. Connect it
     crimson leads setup
 
-It asks for your name, mailing address (required by law in every sales email; a PO box is fine), and the four things from
+You also need a video room for showing owners their site: at meet.google.com choose New meeting > Create a meeting for
+later, and copy the link. The same link works for every meeting.
+
+It asks for that link, your name, mailing address (required by law in every sales email; a PO box is fine), and the four things from
 the CSV, saves them in `.env`, signs in, and sends you a test. Never paste the password in a chat.
 
-## 3. Turn it on
-    crimson leads drafts     read what it would send
-    crimson leads on
+## 3. Restart, and that's it
     crimson restart
 
-It sends 10 new emails a day at first and grows to 25. Stop any time: `crimson leads off`.
+Setup asks if the mailbox is new. If it is, emailing starts by itself two weeks later; if not, right away. Read what's
+waiting with `crimson leads drafts`; start sooner with `crimson leads on`. It sends 10 new emails a day at first and grows to 25. Stop any time: `crimson leads off`.
+
+## What it does on its own
+- Emails businesses on weekdays, one follow-up after 4 days, and answers replies (5 per owner, then it asks you).
+- Builds a draft website for every business it has emailed (or that you phoned: `called <id> later`). They stay on this Mac.
+- Offers a 20-minute video meeting. When the owner picks an open time it confirms with your link and an invite, puts it on
+  your calendar, and reminds you 20 minutes before. You share your screen with `crimson leads open <id>`.
+  Your hours: `crimson leads set meeting_hours 10-17` (weekdays). It can't see other things on your calendar.
+- After a yes it emails pictures of the site, once Claude has checked nothing looks broken.
+Yours: the meetings, phone calls, payment, and `crimson leads publish <id>`.
+Switches: `crimson leads set build_ahead off` (build only after a yes), `crimson leads set auto_deliver off` (you send pictures).
 
 ## After a yes
-1. The bot builds the website (data/leads/sites/<id>/) and tells you. Look: `crimson leads open <id>`
-2. `crimson leads deliver <id>` emails the client pictures of it (computer and phone).
-3. Changes: when the client emails changes, details or photos, the bot makes them and tells you to look and deliver
-   again (3 rounds on its own; after that it asks you). Changes from a phone call: `crimson leads change <id> "words"`.
+1. The website is in data/leads/sites/<id>/. Look: `crimson leads open <id>`
+2. The bot emails the client pictures of it (computer and phone); `crimson leads deliver <id>` sends them by hand.
+3. Changes: when the client emails changes, details or photos, the bot makes them and sends
+   new pictures (3 rounds on its own; after that it asks you). Changes from a phone call: `crimson leads change <id> "words"`.
    Photos you got another way: `crimson leads photo <id> file.jpg`. Don't like a change: `crimson leads undo <id>`.
 4. When they're happy, the bot tells you. Sort out payment, then `crimson leads publish <id>` puts it online
    (it won't while [blanks] are left, unless you add --anyway). Publish again after any change to update it.

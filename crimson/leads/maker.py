@@ -1,7 +1,7 @@
-"""The website builder: the first draft after a yes, then the client's changes. (Video ads are separate: crimson/ads/.)
+"""The website builder: a draft for every business that was contacted, then the client's changes. (Video ads are separate: crimson/ads/.)
 
 data/leads/sites/<id>/  index.html, preview.png (computer), phone.png, photos/ (from the owner), old/ (earlier versions)
-Nothing here is sent or published on its own. He looks first, then `crimson leads deliver <id>` emails the pictures, and
+After a yes the bot emails the pictures (`auto_deliver`), or he does with `crimson leads deliver <id>`. Only
 `crimson leads publish <id>` puts it online (publish.py)."""
 import re
 import shutil
@@ -72,7 +72,10 @@ def _save(x, page):
         (f / "old").mkdir(exist_ok=True)
         shutil.copy2(f / "index.html", f / "old" / time.strftime("%Y%m%d-%H%M%S.html"))
     (f / "index.html").write_text(html, encoding="utf-8")
-    pictures(x)
+    for old in ("preview.png", "phone.png"):   # never leave pictures of an earlier version behind
+        (f / old).unlink(missing_ok=True)
+    if x["status"] == "won":   # drafts nobody has asked for yet get their pictures when they're needed (they're big)
+        pictures(x)
     return f
 
 
@@ -102,7 +105,7 @@ def pictures(x):
 def website(x):
     """Claude writes the first one-page site. Returns the folder."""
     return _save(x, claude.ask_text(f"""Design and write a complete one-page website for this real business, good enough that the owner says
-"that's us". They agreed to a first draft.
+"that's us". {"They agreed to a first draft." if x["status"] == "won" else "They haven't asked for it: it's a draft to show them, so stick closely to the facts."}
 
 - Pick a look that fits THIS trade and town, not a generic template: its own palette, a characterful heading font,
   one memorable hero idea.

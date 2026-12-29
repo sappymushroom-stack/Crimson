@@ -28,9 +28,13 @@
   done ID             you've handled what it asked you for
   areas "City, ST" ...            where to look
   set offer|price "words"         what you sell and for how much (video ads: crimson ads)
+  set meeting_hours 10-17         when you can take video meetings (weekdays, your time)
+  set build_ahead|auto_deliver on|off      build a site for everyone contacted; email it after a yes without asking you
+  rewrite             write the waiting first emails again
   set per_day|call_list N         how many emails (at most) and calls a day
 """
 import json
+import re
 import subprocess
 import sys
 
@@ -58,10 +62,10 @@ def main(args):
         if mail.missing():
             sys.exit(mail.check())
         print(mail.check())
-        store.set_setting(sending=True, enabled=True, send_fails=0)
+        store.set_setting(sending=True, enabled=True, send_fails=0, send_from="")
         print(f"Sending is on: up to {bot.cap()} new emails a day, weekdays. Stop any time: crimson leads off")
     elif cmd == "off":
-        store.set_setting(sending=False)
+        store.set_setting(sending=False, send_from="")
     elif cmd in ("pause", "resume"):
         store.set_setting(enabled=cmd == "resume")
     elif cmd == "find":
@@ -82,6 +86,15 @@ def main(args):
         store.set_setting(**{rest[0]: rest[1]})
     elif cmd == "set" and len(rest) == 2 and rest[0] in ("per_day", "call_list") and rest[1].isdigit():
         store.set_setting(**{rest[0]: min(int(rest[1]), 50)})
+    elif cmd == "set" and len(rest) == 2 and rest[0] in ("build_ahead", "auto_deliver") and rest[1] in ("on", "off"):
+        store.set_setting(**{rest[0]: rest[1] == "on"})
+    elif cmd == "set" and len(rest) == 2 and rest[0] == "meeting_hours" and re.fullmatch(r"\d{1,2}-\d{1,2}", rest[1]):
+        a, b = map(int, rest[1].split("-"))
+        if not 0 <= a < b <= 24:
+            sys.exit("Use 24-hour times, like 10-17.")
+        store.set_setting(meeting_hours=[a, b])
+    elif cmd == "rewrite":
+        print("Rewrote", bot.rewrite())
     elif cmd == "called" and len(rest) >= 2:
         print("Noted:", bot.called(rest[0], rest[1], " ".join(rest[2:]))["name"])
         if rest[1] == "yes":

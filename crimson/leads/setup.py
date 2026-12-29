@@ -3,6 +3,7 @@ Nothing typed here is shown back or logged; the password doesn't appear while ty
 import getpass
 import os
 import re
+from datetime import date, timedelta
 
 from crimson import config
 
@@ -11,6 +12,7 @@ from . import mail, store
 ASK = [("LEADS_FROM_NAME", "Your name, as owners will see it"),
        ("LEADS_BUSINESS_NAME", "Your business name (or just press Return)"),
        ("LEADS_POSTAL_ADDRESS", "Mailing address, on one line. It's in every email, so a PO box is better than your home"),
+       ("LEADS_MEETING_LINK", "Your video meeting link (meet.google.com > New meeting > Create a meeting for later)"),
        ("LEADS_EMAIL", "The mailbox's email address, on your own domain"),
        ("LEADS_SMTP_HOST", "SMTP host (in your mailbox company's CSV file or settings page)"),
        ("LEADS_IMAP_HOST", "IMAP host (same place)"),
@@ -38,6 +40,8 @@ def _wrong(key, v):
             return "That's a personal mailbox. Those ban sales email, so use one on your own domain."
     if key.endswith("_HOST") and not re.fullmatch(r"[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+", v):
         return "That should look like mail.example.com (no https, no port)."
+    if key == "LEADS_MEETING_LINK" and not re.fullmatch(r"https://[A-Za-z0-9.-]+\.[a-z]{2,}/\S+", v):
+        return "That should be the whole link, starting with https://"
     if key == "LEADS_POSTAL_ADDRESS" and (len(v) < 12 or not re.search(r"\d", v)):
         return "That needs to be a full address, like PO Box 123, Boise, ID 83701."
     return ""
@@ -68,7 +72,12 @@ def run():
     to = input("\nWhere should I send you a test email? (your own address, or Return to skip): ").strip()
     if to:
         test(to)
-    print("\nWhen the test looks right:  crimson leads drafts   (read them)   then   crimson leads on   and   crimson restart")
+    new = input("\nIs this mailbox brand new? New ones need two weeks to warm up or the emails land in spam. (y/n): ").strip().lower()
+    start = date.today() + timedelta(days=0 if new.startswith("n") else 14)
+    store.set_setting(send_from=start.isoformat(), enabled=True, send_fails=0)
+    print(f"\nAll set. It starts emailing by itself on {start.strftime('%A, %B')} {start.day}, on weekdays. You don't need to do anything."
+          "\nStart sooner: crimson leads on    Call it off: crimson leads off"
+          "\nOne last thing, so Crimson picks up the mailbox: crimson restart")
 
 
 def test(to):

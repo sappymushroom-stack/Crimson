@@ -1,6 +1,7 @@
 """The mailbox the bot writes from. Set these in .env (see SETUP.md), then run: crimson leads check
 
   LEADS_EMAIL  LEADS_EMAIL_PASSWORD  LEADS_SMTP_HOST  LEADS_IMAP_HOST  LEADS_FROM_NAME  LEADS_POSTAL_ADDRESS
+  LEADS_MEETING_LINK (his video room, see meet.py)
   optional: LEADS_SMTP_PORT (465), LEADS_BUSINESS_NAME
 """
 import email
@@ -19,7 +20,8 @@ from crimson import config
 
 from . import store
 
-NEEDED = ["LEADS_EMAIL", "LEADS_EMAIL_PASSWORD", "LEADS_SMTP_HOST", "LEADS_IMAP_HOST", "LEADS_FROM_NAME", "LEADS_POSTAL_ADDRESS"]
+NEEDED = ["LEADS_EMAIL", "LEADS_EMAIL_PASSWORD", "LEADS_SMTP_HOST", "LEADS_IMAP_HOST", "LEADS_FROM_NAME", "LEADS_POSTAL_ADDRESS",
+          "LEADS_MEETING_LINK"]   # his video room: every email offers a meeting there
 # Free personal mailboxes forbid cold sales email and close accounts for it.
 PERSONAL = {"gmail.com", "googlemail.com", "yahoo.com", "outlook.com", "hotmail.com", "live.com", "icloud.com", "me.com", "aol.com"}
 OPT_OUT = re.compile(r"^\W*(please )?(stop|remove|unsubscribe|no more)( please| thanks| thank you)?\W*$"
@@ -129,6 +131,10 @@ def send(lead_id):
                 y["sending"] = None
                 if y["status"] == "new":
                     y["status"] = "sent"
+                if draft["kind"] == "delivery":
+                    y["delivered"] = store.now()
+                if draft["kind"] == "first" and store.settings()["build_ahead"]:   # their draft site gets built next
+                    y["job"] = {"website": "todo", **(y.get("job") or {})}
     store.log("sent", id=lead_id, name=x["name"], kind=draft["kind"])
     return True
 
