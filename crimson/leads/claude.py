@@ -12,6 +12,10 @@ from crimson.reels.director import find_claude
 MODEL = config.get("CRIMSON_LEADS_MODEL", "opus")
 
 
+class ClaudeDown(RuntimeError):
+    """Claude can't answer anyone right now (signed out, usage limit, no internet): not this business's fault."""
+
+
 def ask_text(prompt, web=False, timeout=900, images=()):
     """images: JPEGs as base64, shown to Claude inside the message (so it still needs no tools)."""
     exe = find_claude()
@@ -35,7 +39,9 @@ def ask_text(prompt, web=False, timeout=900, images=()):
     except ValueError:
         raise RuntimeError((out.stderr or out.stdout or "Claude Code failed")[:300]) from None
     if res.get("is_error"):
-        raise RuntimeError(str(res.get("result"))[:300])
+        why = str(res.get("result"))[:300]
+        down = re.search(r"authenticat|log ?in|limit|api error|overloaded|connect", why, re.I)
+        raise (ClaudeDown if down else RuntimeError)(why)
     return res.get("result") or ""
 
 

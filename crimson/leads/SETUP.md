@@ -33,6 +33,15 @@ It sends 10 new emails a day at first and grows to 25. Stop any time: `crimson l
 5. Their own domain: `crimson leads domain <id> theirsite.com` prints the two settings to add where the domain was bought.
    Take a site down (say they don't pay): `crimson leads unpublish <id>`.
 
+## Selling by phone (works before the mailbox does)
+1. `crimson leads report` lists who to call and what to say.
+2. They said yes: `crimson leads called <id> yes "open Mon-Sat 9-6, wants it dark green, does fades and beards"`. The bot
+   builds the site from that and tells you when it's ready.
+3. `crimson leads open <id>` to look, `crimson leads change <id> "words"` to fix things.
+4. `crimson leads preview <id>` gives you a link to text them (hidden from Google). Run it again after changes.
+5. If they gave you an email: `crimson leads email <id> them@example.com`, then `deliver` works too (once sending is on).
+6. They're happy and have paid: `crimson leads publish <id>`.
+
 ## Publishing (Netlify)
 Make a free account at netlify.com, then User settings > Applications > Personal access tokens > New token.
 Put it in `.env` as `NETLIFY_TOKEN=...`, then check with `crimson leads netlify`. The free plan gives 300 credits a month;

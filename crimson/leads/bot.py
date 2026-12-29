@@ -3,6 +3,7 @@
   every tick   read replies, answer them, build for the ones who said yes, send at most one new email
   once a day   find businesses in the next area, write drafts, and at report_hour write the daily report
 """
+import re
 import subprocess
 import threading
 import time
@@ -10,9 +11,10 @@ from datetime import datetime
 
 from crimson import ads
 
-from . import finder, look, mail, maker, store, writer
+from . import claude, finder, look, mail, maker, store, writer
 
 MAX_LOOKS = 25     # websites it looks at in one go to fill the day's emails (most turn out to be fine)
+_down = {"until": 0}   # Claude is down: no website building before this time
 MAX_ANSWERS = 5   # after this many automatic answers to one owner, he takes over
 
 
@@ -67,8 +69,8 @@ def write_drafts(limit=None):
             draft = writer.followup(x) if x["status"] == "sent" else writer.first(x)
         except Exception as e:
             store.log("draft_failed", id=x["id"], error=str(e)[:200])
-            if "authenticate" in str(e):   # nothing wrong with this business, so don't count it against them
-                notify("Claude is signed out, so no emails were written. In Terminal, run: claude auth login")
+            if isinstance(e, claude.ClaudeDown):   # nothing wrong with this business, so don't count it against them
+                notify(f"Claude can't answer, so no emails were written: {str(e)[:110]}")
                 break
             store.update(x["id"], tries=x.get("tries", 0) + 1)
             continue
@@ -147,7 +149,9 @@ def _change_request(x, text, by="owner"):
 
 
 def _re(x):
-    subj = next((h["subject"] for h in x["history"] if h.get("subject")), "Your website")
+    subj = next((h["subject"] for h in x["history"] if h.get("subject")), "")
+    if not subj:   # we only ever talked on the phone
+        return f"Your website, {x['name']}"
     return subj if subj.lower().startswith("re:") else "Re: " + subj
 
 
@@ -196,6 +200,8 @@ def send_next():
 
 # ---------------------------------------------------------------- building for clients
 def build_next():
+    if time.time() < _down["until"]:
+        return
     for x in store.leads("won"):
         for what, state in (x.get("job") or {}).items():
             if state not in ("todo", "change"):
@@ -212,6 +218,11 @@ def build_next():
                     done = "ready" if made else "prompt"
                     text = (f"The video ad for {x['name']} is ready to watch." if made else
                             f"The ad prompt for {x['name']} is written, but ads are off, so no video yet.")
+            except claude.ClaudeDown as e:   # try again later; it doesn't count as a failed build
+                _down["until"] = time.time() + 1800
+                store.log("claude_down", id=x["id"], error=str(e)[:200])
+                notify(f"Claude can't answer, so {x['name']}'s website is waiting: {str(e)[:100]}")
+                return
             except Exception as e:
                 store.log("build_failed", id=x["id"], what=what, error=str(e)[:300])
                 done, text = ("failed" if tries >= 3 else state), f"Building the {what} for {x['name']} failed: {str(e)[:100]}"
@@ -234,7 +245,8 @@ def deliver(lead_id):
     if not files:
         raise RuntimeError("There's nothing built for that one yet.")
     if not x.get("email"):
-        raise RuntimeError(f"There's no email for {x['name']}; the files are in data/leads.")
+        raise RuntimeError(f"There's no email for {x['name']}. Got one on the phone? crimson leads email {x['id']} THEIR@EMAIL. "
+                           f"Or make a link you can text them: crimson leads preview {x['id']}")
     if sum(store.Path(f).stat().st_size for f in files) > 18_000_000:
         raise RuntimeError("The files are too big to email; send them another way (they're in data/leads).")
     site = any(f.endswith(".png") for f in files)
@@ -242,7 +254,7 @@ def deliver(lead_id):
                                         ("your video ad", any(f.endswith(".mp4") for f in files))) if ok)
     again = bool(x.get("delivered"))
     gaps = maker.blanks(x) if site else []
-    live = (x.get("live") or {}).get("url")
+    live = (x.get("live") or {}).get("url") if not (x.get("live") or {}).get("preview") else None
     body = (f"Hi,\n\nHere's {'the updated version with your changes' if again else what}, attached."
             + (f" It's also live at {live}" if live else "")
             + ("\n\nA few details are still blank (in [brackets]): " + ", ".join(g.strip("[]") for g in gaps[:6])
@@ -253,11 +265,31 @@ def deliver(lead_id):
     return x
 
 
-def called(lead_id, result):
-    """After he phones someone: yes / no / later / stop."""
+def set_email(lead_id, address):
+    """An address the owner gave him on the phone."""
+    address = address.strip().lower()
+    if not re.fullmatch(r"[^@\s,;<>]+@[a-z0-9-]+(\.[a-z0-9-]+)+", address):
+        raise RuntimeError("That doesn't look like an email address.")
     x = store.get(lead_id)
     if not x:
         raise RuntimeError("No business with that number.")
+    if store.is_blocked({**x, "email": address}):
+        raise RuntimeError(f"{x['name']} (or that address) is on the do-not-contact list.")
+    return store.update(x["id"], email=address, note=f"Email from the phone call: {address}")
+
+
+def called(lead_id, result, said=""):
+    """After he phones someone: yes / no / later / stop, and what the owner said (the website uses it)."""
+    x = store.get(lead_id)
+    if not x:
+        raise RuntimeError("No business with that number.")
+    if result not in ("yes", "no", "later", "stop"):
+        raise RuntimeError("Say yes, no, later or stop.")
+    if said:
+        with store.locked() as all_leads:
+            for y in all_leads:
+                if y["id"] == x["id"]:
+                    y["history"].append({"at": store.now(), "who": "them", "kind": "phone", "text": f"(on the phone) {said[:3000]}"})
     if result == "yes":
         store.update(lead_id, status="won", job={"website": "todo", **(x.get("job") or {})}, note="Said yes on the phone.")
     elif result == "later":
@@ -266,8 +298,6 @@ def called(lead_id, result):
         if result == "stop":
             store.block(x, "asked to stop (phone)")
         store.update(lead_id, status="optout" if result == "stop" else "no", draft=None, note=f"Said {result} on the phone.")
-    else:
-        raise RuntimeError("Say yes, no, later or stop.")
     return x
 
 
@@ -298,7 +328,7 @@ def report():
     s = store.settings()
     out = [f"# Leads report, {time.strftime('%A %B %-d')}", "",
            f"Found {sum(new(x['found']) for x in everyone)} businesses, emailed {len(sent)}, "
-           f"{len([x for x in touched if any(h['who'] == 'them' and new(h['at']) for h in x['history'])])} wrote back. "
+           f"{len([x for x in touched if any(h['who'] == 'them' and h.get('kind') != 'phone' and new(h['at']) for h in x['history'])])} wrote back. "
            f"All time: {len(everyone)} found, {sum(bool(_ours(x, 'first')) for x in everyone)} emailed, "
            f"{sum(x['status'] == 'won' for x in everyone)} said yes."]
     if not s["sending"]:
@@ -312,7 +342,7 @@ def report():
     if won:
         out += ["", "## Clients"] + [f"- **{x['name']}** (#{x['id']}): " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items())
                                      + (", happy with it" if x.get("approved") else "")
-                                     + (f", live at {x['live']['url']}" if x.get("live") else "") for x in won]
+                                     + _online(x) for x in won]
     if touched:
         out += ["", "## Conversations"]
         for x in touched:
@@ -334,6 +364,11 @@ def report():
     return text
 
 
+def _online(x):
+    live = x.get("live")
+    return f", {'preview' if live.get('preview') else 'live'} at {live['url']}" if live else ""
+
+
 def status():
     s, everyone = store.settings(), store.leads()
     n = lambda *st: sum(x["status"] in st for x in everyone)
@@ -346,7 +381,7 @@ def status():
         parts.append("Before it can email: " + ", ".join(need) + ".")
     parts += [f"Needs him: {x['name']}, {x['needs_him']}" for x in everyone if x.get("needs_him")][:5]
     parts += [f"Client: {x['name']}, " + ", ".join(f"{k} {v}" for k, v in (x.get("job") or {}).items())
-              + (f", live at {x['live']['url']}" if x.get("live") else "") for x in store.leads("won")][:8]
+              + _online(x) for x in store.leads("won")][:8]
     return " ".join(parts)
 
 

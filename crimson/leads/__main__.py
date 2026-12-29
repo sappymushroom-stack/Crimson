@@ -12,13 +12,15 @@
   skip ID             don't email this one
   report              today's report and call list
   show ID             everything about one business, with the whole conversation
-  called ID yes|no|later|stop     what happened when you phoned
+  called ID yes|no|later|stop ["what they said"]     what happened when you phoned; the website uses what they said
+  email ID THEIR@EMAIL            save the address they gave you
   build ID            build the website now (or make the changes that are waiting)
   change ID "words"   change the site, e.g. what the owner told you on the phone ("hours are Mon-Fri 8-5")
   photo ID FILE...    add the owner's photos to the site (then: change ID "use the new photos")
   undo ID             go back to the version before the last change
   open ID             look at the site in your browser
   deliver ID          email the client pictures of the site (look first)
+  preview ID          put the draft online, hidden from Google: a link you can text them (then again after changes)
   publish ID [--anyway]           put the site online (Netlify); again after changes to update it
   unpublish ID        take it offline
   domain ID name.com  use the client's own domain; prints what to set at their domain company
@@ -80,9 +82,13 @@ def main(args):
         store.set_setting(**{rest[0]: rest[1]})
     elif cmd == "set" and len(rest) == 2 and rest[0] in ("per_day", "call_list") and rest[1].isdigit():
         store.set_setting(**{rest[0]: min(int(rest[1]), 50)})
-    elif cmd == "called" and len(rest) == 2:
-        print("Noted:", bot.called(rest[0], rest[1])["name"])
-    elif cmd in ("skip", "show", "open", "deliver", "done", "build", "change", "photo", "undo", "publish", "unpublish",
+    elif cmd == "called" and len(rest) >= 2:
+        print("Noted:", bot.called(rest[0], rest[1], " ".join(rest[2:]))["name"])
+        if rest[1] == "yes":
+            print("The bot builds their website within a few minutes and tells you.")
+    elif cmd == "email" and len(rest) == 2:
+        print("Saved for", bot.set_email(rest[0], rest[1])["name"])
+    elif cmd in ("skip", "show", "open", "deliver", "done", "build", "change", "photo", "undo", "preview", "publish", "unpublish",
                  "domain") and rest:
         x = need(rest[0])
         if cmd == "skip":
@@ -108,6 +114,8 @@ def main(args):
             print("Added:", ", ".join(maker.add_photo(x, f) for f in rest[1:]))
         elif cmd == "undo":
             print(maker.undo(x))
+        elif cmd == "preview":
+            print("Text them this link:", publish.publish(x["id"], preview=True))
         elif cmd == "publish":
             print("Live at", publish.publish(x["id"], anyway="--anyway" in rest))
         elif cmd == "unpublish":
@@ -127,4 +135,7 @@ def main(args):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except RuntimeError as e:   # plain words, not a page of code
+        sys.exit(str(e))

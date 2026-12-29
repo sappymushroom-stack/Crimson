@@ -38,13 +38,16 @@ def check():
     return f"Netlify works (signed in as {me.get('full_name') or me.get('email') or 'you'})."
 
 
-def _zip(x):
+def _zip(x, preview=False):
     f, buf = maker.folder(x), io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.write(f / "index.html", "index.html")
         for name in maker.photos(x):
             z.write(f / "photos" / name, f"photos/{name}")
-        z.writestr("robots.txt", "User-agent: *\nAllow: /\n")
+        if preview:   # a draft for the owner's eyes: keep it out of Google
+            z.writestr("_headers", "/*\n  X-Robots-Tag: noindex, nofollow\n")
+        else:
+            z.writestr("robots.txt", "User-agent: *\nAllow: /\n")
     return buf.getvalue()
 
 
@@ -53,15 +56,18 @@ def _slug(x):
     return s[:50].strip("-") or f"site-{x['id']}"
 
 
-def publish(lead_id, anyway=False):
-    """Put the site online (or update it). Returns the address."""
+def publish(lead_id, anyway=False, preview=False):
+    """Put the site online (or update it). preview: a draft link to text the owner, hidden from Google, blanks allowed.
+    Returns the address."""
     x = store.get(lead_id)
     if not x or not (maker.folder(x) / "index.html").exists():
         raise RuntimeError("There's no website built for that one yet.")
     if store.is_blocked(x) or x["status"] == "optout":
         raise RuntimeError(f"{x['name']} asked not to be contacted; not publishing.")
+    if preview and (x.get("live") or {}).get("published") and not x["live"].get("preview"):
+        raise RuntimeError("Their real site is already live at that address; a preview would replace it.")
     gaps = maker.blanks(x)
-    if gaps and not anyway:
+    if gaps and not anyway and not preview:
         raise RuntimeError("These details are still blank on the site: " + ", ".join(gaps[:8])
                            + ". Fill them (crimson leads change ID \"...\") or publish anyway with --anyway.")
     live = dict(x.get("live") or {})
@@ -77,16 +83,16 @@ def publish(lead_id, anyway=False):
         live.update(site_id=site["id"], url=site.get("ssl_url") or site.get("url"), name=site["name"])
         store.update(lead_id, live=live)   # saved now, so a retry updates this site instead of making another
     deploy = _call("POST", f"/sites/{live['site_id']}/deploys", headers=_h(**{"Content-Type": "application/zip"}),
-                   data=_zip(x), timeout=180)
+                   data=_zip(x, preview), timeout=180)
     end = time.time() + 300
     while deploy.get("state") not in ("ready", "error") and time.time() < end:
         time.sleep(3)
         deploy = _call("GET", f"/deploys/{deploy['id']}", headers=_h())
     if deploy.get("state") != "ready":
         raise RuntimeError(f"Netlify didn't finish publishing ({deploy.get('state')}: {deploy.get('error_message') or 'still working'}).")
-    live.update(published=store.now(), deploy=deploy["id"])
-    store.update(lead_id, live=live, note=f"Published at {live['url']}.")
-    store.log("published", id=lead_id, url=live["url"])
+    live.update(published=store.now(), deploy=deploy["id"], preview=preview)
+    store.update(lead_id, live=live, note=f"{'Preview' if preview else 'Published'} at {live['url']}.")
+    store.log("preview" if preview else "published", id=lead_id, url=live["url"])
     return live["url"]
 
 

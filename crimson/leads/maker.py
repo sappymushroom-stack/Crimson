@@ -89,6 +89,9 @@ def pictures(x):
                 tab.goto((f / "index.html").as_uri())
                 tab.evaluate("""() => Promise.all([...document.images].map(i => { i.loading = 'eager';
                     return i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; setTimeout(r, 5000); }); }))""")
+                # A bar that floats at the bottom of the screen would land in the middle of a full-page picture.
+                tab.evaluate("""() => { for (const e of document.querySelectorAll('body *')) { const c = getComputedStyle(e);
+                    if (c.position === 'fixed' && e.getBoundingClientRect().top > innerHeight / 2) e.style.display = 'none'; } }""")
                 tab.wait_for_timeout(1500)
                 tab.screenshot(path=str(f / name), full_page=True)
                 tab.close()
