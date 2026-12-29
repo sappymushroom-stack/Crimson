@@ -194,7 +194,10 @@ Plan the Short:
 - captions: true to burn in word-by-word captions (almost always true when people talk).
 {_music_rules()}
 - title: the YouTube title, under 70 characters, names {streamer}. description: 1-2 lines. tags: 5-10.
-- score: 1-10, how well you think it will do. If it's not actually good, set "keep": false.
+- score: 1-10, how well you think it will do next to our other clips. The owner posts 3 Shorts every day, so the
+  score only decides the order. Set "keep": false ONLY when the clip can't be posted: it breaks a content rule and no cut
+  avoids it, or nothing you can see pays off. Low expected views, a mild reaction, which streamer it is, or not fitting
+  the experiment are reasons for a lower score, never for "keep": false.
 Reply with ONLY JSON:
 {{"keep": true, "start": 0.0, "end": 30.0, "tease": [31.0, 32.4], "story": [{{"at": 6.0, "text": ""}}],
  "punch": [12.5], "layout": "fill", "focus": 0.5, "hook": "", "captions": true,
@@ -275,6 +278,8 @@ specific. Keep rules that are still working, drop ones the data contradicts. Wit
 POSTING TIME IS FIXED: the owner chose to post every day at 5:30 AM and keeps it that way. Don't suggest
 moving it or experiments about it; compare new 5:30 AM posts with other 5:30 AM posts, and find what makes a
 clip win at that hour (the clip itself: moment, hook, first second, story cards, length, music).
+THREE SHORTS A DAY IS FIXED TOO: they go up together at 5:30 AM, from every streamer on the list. Don't suggest fewer
+posts, one a day, or leaving a streamer out (use a low weight), and the experiment has to work inside those three.
 {"" if store.settings().get("library_music") else "BACKGROUND MUSIC IS OFF: the owner doesn't want royalty-free tracks. Don't recommend adding them or test them."}
 Set streamer weights (0.2-3.0; higher = clip them more). Suggest ONE experiment to test next week.
 Reply with ONLY JSON:

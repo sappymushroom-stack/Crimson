@@ -193,7 +193,7 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
                   "stream_title": stream["title"], "src": str(src), "src_from": a, "what": m.get("what", ""),
                   "score": plan.get("score", m.get("score")), "found": store.now(),
                   "start": float(plan.get("start", 0)), "end": float(plan.get("end", dur)), "seconds": 0}
-    if plan.get("keep") is False or float(plan.get("score") or 0) < 6:
+    if plan.get("keep") is False:   # a low score still gets made: it only decides the posting order
         store.log("short_dropped", why=plan.get("why", ""))
         return None
     out = store.OUT / f"{stamp}-{k}.mp4"
