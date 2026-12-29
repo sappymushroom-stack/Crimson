@@ -45,7 +45,8 @@ It sends 10 new emails a day at first and grows to 25. Stop any time: `crimson l
 ## Publishing (Netlify)
 Make a free account at netlify.com, then User settings > Applications > Personal access tokens > New token.
 Put it in `.env` as `NETLIFY_TOKEN=...`, then check with `crimson leads netlify`. The free plan gives 300 credits a month;
-each publish uses 15, so about 20 publishes a month across all clients. Contracts and payment are still yours.
+each publish uses 15, so about 20 publishes a month across all clients. Netlify starts new sites private;
+`preview` and `publish` open that one site to visitors and check it from outside before saying it's live. Contracts and payment are still yours.
 
 ## Video ads (later)
 The ad maker is its own part (`crimson/ads/`) and is off, so the bot doesn't offer ads; owners who ask are told they're

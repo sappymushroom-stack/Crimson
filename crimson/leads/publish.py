@@ -38,6 +38,29 @@ def check():
     return f"Netlify works (signed in as {me.get('full_name') or me.get('email') or 'you'})."
 
 
+def _open_to_visitors(site_id):
+    """Netlify starts new sites private (visitors get its login page). Open this one site's production pages; the
+    account's own default stays as he has it."""
+    _call("PATCH", f"/sites/{site_id}", headers=_h(), json={"sso_login": True, "sso_login_context": "non_production"})
+
+
+def _seen_by_strangers(url, html):
+    """Fetch the page with no sign-in, as a visitor would. Raises if they'd get anything but the site."""
+    title = re.search(r"<title[^>]*>.*?</title>", html, re.S | re.I)
+    want, code = title.group(0) if title else html[-200:], "no answer"
+    for _ in range(10):
+        try:
+            r = requests.get(url, timeout=20, headers={"Cache-Control": "no-cache"})
+            code = r.status_code
+            if code == 200 and want in r.content.decode("utf-8", "replace"):
+                return
+        except requests.RequestException as e:
+            code = type(e).__name__
+        time.sleep(3)
+    raise RuntimeError(f"It's uploaded, but visitors can't see it yet ({code}) at {url}. Don't send that link. In Netlify, open the site, "
+                       "then Project configuration > General > Visitor access > Project visibility, make it public, and publish again.")
+
+
 def _zip(x, preview=False):
     f, buf = maker.folder(x), io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -90,6 +113,8 @@ def publish(lead_id, anyway=False, preview=False):
         deploy = _call("GET", f"/deploys/{deploy['id']}", headers=_h())
     if deploy.get("state") != "ready":
         raise RuntimeError(f"Netlify didn't finish publishing ({deploy.get('state')}: {deploy.get('error_message') or 'still working'}).")
+    _open_to_visitors(live["site_id"])
+    _seen_by_strangers(live["url"], (maker.folder(x) / "index.html").read_text(encoding="utf-8"))
     live.update(published=store.now(), deploy=deploy["id"], preview=preview)
     store.update(lead_id, live=live, note=f"{'Preview' if preview else 'Published'} at {live['url']}.")
     store.log("preview" if preview else "published", id=lead_id, url=live["url"])
