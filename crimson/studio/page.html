@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Kiln</title>
+<style>
+:root{--bg:#f3ebe0;--card:#fffaf2;--ink:#2d211b;--soft:#75645a;--line:#dccdbd;--clay:#b4461f;--glaze:#1f6664}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 "Avenir Next",system-ui,sans-serif}
+header{display:flex;align-items:baseline;gap:14px;padding:18px 24px 8px}h1{font:700 30px/1 Rockwell,Georgia,serif;margin:0;color:var(--clay)}
+h2{font:700 17px Rockwell,Georgia,serif;margin:0 0 8px}small,.soft{color:var(--soft);font-size:13px}
+main{display:grid;grid-template-columns:180px minmax(340px,460px) 1fr;gap:20px;padding:12px 24px 40px;align-items:start}
+nav{display:grid;gap:2px}nav button{text-align:left;border:0;background:none;padding:8px 12px}nav .on{background:var(--clay);color:#fff}
+button,select,input,textarea{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:var(--card);padding:7px 11px}
+a{color:inherit;text-decoration:none}button{cursor:pointer}button:hover{border-color:var(--clay)}button:disabled{opacity:.5;cursor:wait}:focus-visible{outline:2px solid var(--glaze);outline-offset:1px}
+.go{background:var(--clay);border-color:var(--clay);color:#fff;font-weight:600;padding:11px 18px;width:100%}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:16px}
+textarea{width:100%;min-height:110px;resize:vertical;background:#fff}label{display:block;margin:10px 0 3px;font-size:13px;font-weight:600}
+select,input:not([type=checkbox]):not([type=file]){width:100%;background:#fff}.two{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chips button{padding:4px 10px;font-size:13px;border-radius:20px}.chips .on{background:var(--glaze);border-color:var(--glaze);color:#fff}
+.drop{border:1.5px dashed var(--line);border-radius:10px;padding:10px;background:#fff;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.drop.over{border-color:var(--clay)}
+.thumb{position:relative;height:58px}.thumb img,.thumb video{height:58px;border-radius:6px;display:block}.thumb button{position:absolute;top:-6px;right:-6px;padding:0 6px;border-radius:9px;font-size:12px}
+#jobs{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}.job{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;min-width:0}
+.job video,.job img{width:100%;max-height:340px;object-fit:contain;background:#241a15;border-radius:8px;display:block;margin-bottom:6px}.job audio{width:100%}.job p{margin:4px 0 8px;overflow-wrap:anywhere}
+.job .chips button{border-radius:8px}.bar{height:90px;border-radius:8px;background:linear-gradient(90deg,#e8d8c5,#d9774f,#e8d8c5) 0/200%;animation:glow 2s linear infinite}@keyframes glow{to{background-position:200%}}
+#say{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--ink);color:#fff;padding:11px 18px;border-radius:10px;max-width:80vw}
+.warn{background:#fbe3c8;border-color:#e0a872}summary{cursor:pointer;margin-top:12px;font-weight:600}
+@media(max-width:1000px){main{grid-template-columns:1fr}nav{display:flex;flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.bar{animation:none}}
+</style></head><body>
+<header><h1>Kiln</h1><span class="soft">your video studio</span><small id="space" style="margin-left:auto"></small></header>
+<main><nav id="nav"></nav><div>
+<section class="warn" id="nokey" hidden><b>Kiln needs a fal.ai key before it can make anything.</b> Get one at fal.ai, add it to ~/Crimson/.env as FAL_KEY, then restart Kiln. Looks, cast and joining clips work without it.</section>
+<section><h2 id="tool"></h2><select id="model" aria-label="Model"></select><div id="form"></div>
+<div id="extras"><label>Look</label><div class="chips" id="looks"></div><label>Cast</label><div class="chips" id="castChips"></div><div id="moves"></div></div>
+<p id="cost" class="soft"></p><button class="go" id="go">Check the price</button></section>
+<section><h2>Teach it a look</h2><small>Drop in clips or pictures. Claude studies how they're drawn and how they move, and saves it for new videos with your own characters.</small>
+<label for="lookName">Name (optional)</label><input id="lookName"><label>Examples</label><div id="lookFiles"></div>
+<p><label style="font-weight:400"><input type="checkbox" id="own"> This is my own art, so send frames to the video model too (closest match)</label></p><button id="learn">Learn this look</button></section>
+<section><h2>Add a cast member</h2><small>Someone you made up, yourself, or a person who said yes. They stay the same from video to video.</small>
+<label for="castName">Name</label><input id="castName"><label>Pictures</label><div id="castFiles"></div><p><button id="addCast">Save</button></p></section>
+</div><div><div class="chips" style="margin-bottom:12px;align-items:center"><h2 style="margin:0 auto 0 0">Made here</h2><button id="join" hidden></button></div><div id="jobs"></div></div></main>
+<div id="say" role="status" hidden></div>
+<script>
+const $=id=>document.getElementById(id),el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e}
+const MOVES={"Camera (up to 3)":["slow push in","fast crash zoom","pull back to reveal","orbit around the subject","crane up","low tracking shot","whip pan","handheld follow","FPV drone dive","dolly zoom","overhead top-down","roll upside down","bullet-time freeze and orbit","locked-off tripod"],
+"Lens & light":["wide 18mm lens","85mm portrait lens","macro close-up","anamorphic flares","golden hour","neon night","hard noon sun","candlelight","foggy backlight","black and white film"],
+"Effects":["bursts into flames","turns to sand and blows away","explodes into pieces","melts into liquid","levitates","freezes over","grows giant","morphs into the next scene","light trails","time-lapse"]}
+const HIDE=["sync_mode","enable_safety_checker","end_user_id","codec","bitrate_mode","elements","return_last_frame"],MAIN=["duration","aspect_ratio","resolution","image_size","generate_audio","audio","voice","voice_id"]
+let S,tool,sch,vals={},moves=[],look="",who=[],quote=null,picked=[],busy=false,last=""
+const say=m=>{$("say").textContent=m;$("say").hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>$("say").hidden=true,7000)}
+async function api(path,body,raw){const r=await fetch("/api/"+path,body===undefined?{}:{method:"POST",headers:{"X-Kiln":"1"},body:raw?body:JSON.stringify(body)}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+async function run(b,text,f){const old=b.textContent;b.disabled=true;b.textContent=text;try{return await f()}catch(e){say(e.message)}finally{b.disabled=false;if(b.textContent===text)b.textContent=old}}
+const isVid=f=>/\.(mp4|mov|webm|m4v)$/i.test(f),isPic=f=>/\.(jpe?g|png|webp|gif)$/i.test(f)
+const media=(f,big)=>isVid(f)?el("video",{src:"/files/"+f,controls:!!big,muted:!big,preload:"metadata",playsInline:true}):isPic(f)?el("img",{src:"/files/"+f,alt:"",loading:"lazy"}):big?el("audio",{src:"/files/"+f,controls:true}):el("span",{textContent:"♪ sound"})
+function drop(list,many,kind,changed=()=>{}){const box=el("div",{className:"drop"}),draw=()=>{box.replaceChildren(...list.map((f,i)=>el("span",{className:"thumb"},media(f),el("button",{type:"button",textContent:"×",ariaLabel:"Remove",onclick:()=>{list.splice(i,1);draw();changed()}}))),el("button",{type:"button",textContent:list.length&&!many?"Replace":"Choose or drop",onclick:()=>pick.click()}))}
+ const add=async fs=>{for(const f of fs)try{const g=(await api("upload?name="+encodeURIComponent(f.name),f,true)).file;if(!many)list.length=0;list.push(g);draw();changed()}catch(e){say(e.message)}}
+ const pick=el("input",{type:"file",accept:kind,multiple:many,onchange:()=>add([...pick.files])})
+ box.ondragover=e=>{e.preventDefault();box.classList.add("over")};box.ondragleave=()=>box.classList.remove("over");box.ondrop=e=>{e.preventDefault();box.classList.remove("over");add(many?[...e.dataTransfer.files]:[...e.dataTransfer.files].slice(0,1))}
+ draw();return box}
+const nice=n=>{n=n.replace(/_urls?$/,"").replace(/_/g," ");return n[0].toUpperCase()+n.slice(1)},isFile=f=>/_urls?$/.test(f.name)||f.name==="keyframes"
+const kindOf=n=>/audio/.test(n)?"audio/*":/video/.test(n)?"video/*":"image/*",stale=()=>{quote=null;$("go").textContent="Check the price";$("cost").textContent=""}
+const isText=f=>["prompt","text","text_prompt"].includes(f.name)
+function field(f){const id="f_"+f.name,wrap=el("div",{title:f.help}),set=v=>{vals[f.name]=v;stale()},cur=vals[f.name]??f.default
+ if(isFile(f)){const many=f.type==="array";if(!Array.isArray(vals[f.name]))vals[f.name]=[];wrap.append(el("label",{textContent:nice(f.name)+(f.required?"":" (optional)")}),drop(vals[f.name],many,kindOf(f.name),stale));return wrap}
+ if(f.type==="boolean"){const c=el("input",{type:"checkbox",checked:!!cur,onchange:()=>set(c.checked)});wrap.append(el("label",{},c," "+nice(f.name)));return wrap}
+ wrap.append(el("label",{textContent:isText(f)?"What happens":nice(f.name),htmlFor:id}));let i
+ if(f.enum){i=el("select",{id,onchange:()=>set(f.enum[i.selectedIndex])},...f.enum.map(x=>el("option",{textContent:x})));i.selectedIndex=Math.max(0,f.enum.indexOf(cur))}
+ else if(isText(f)){i=el("textarea",{id,value:cur??"",oninput:()=>set(i.value)});const b=el("button",{type:"button",textContent:"Direct it for me",onclick:()=>run(b,"Writing the shots…",async()=>{if(!i.value.trim())throw Error("Write your idea first.");i.value=(await api("direct",{prompt:i.value})).prompt;set(i.value)})});wrap.append(i);if(f.name==="prompt")wrap.append(b);return wrap}
+ else{const num=["integer","number"].includes(f.type);i=el("input",{id,type:num?"number":"text",value:cur!=null&&typeof cur!=="object"?cur:"",min:f.min??"",max:f.max??"",step:f.type==="integer"?1:"any",oninput:()=>set(i.value===""?undefined:num?+i.value:i.value)})}
+ wrap.append(i);return wrap}
+async function choose(model){stale();sch=null;$("form").textContent="Loading…";try{const got=await api("schema?model="+encodeURIComponent(model));if($("model").value!==model)return;sch=got}catch(e){$("form").textContent=e.message;return}
+ const keep=vals;vals={};for(const f of sch.fields)if((isFile(f)||isText(f))&&keep[f.name])vals[f.name]=keep[f.name]
+ const show=sch.fields.filter(f=>!HIDE.includes(f.name)&&!["object"].includes(f.type)&&(f.type!=="array"||isFile(f))),top=show.filter(f=>isText(f)||(isFile(f)&&(f.required||/image|video/.test(f.name)))),mid=show.filter(f=>MAIN.includes(f.name)),rest=show.filter(f=>!top.includes(f)&&!mid.includes(f))
+ $("form").replaceChildren(...top.sort((a,b)=>isText(b)-isText(a)).map(field),el("div",{className:"two"},...mid.map(field)),...(rest.length?[el("details",{},el("summary",{textContent:"More settings"}),...rest.map(field))]:[]))
+ $("extras").hidden=!sch.fields.some(f=>f.name==="prompt");chips()}
+function open(t){tool=t;$("tool").textContent=t;[...$("nav").children].forEach(b=>b.classList.toggle("on",b.textContent===t));$("model").replaceChildren(...S.tools[t].map(m=>el("option",{value:m,textContent:m.replace(/^fal-ai\//,"")})),el("option",{value:"?",textContent:"Another fal.ai model…"}));return choose(S.tools[t][0])}
+$("model").onchange=()=>{let m=$("model").value;if(m==="?"){m=(prompt("Paste the model's id from its fal.ai page, like owner/model/text-to-video")||"").trim();if(!m){$("model").selectedIndex=0;m=$("model").value}else{$("model").prepend(el("option",{value:m,textContent:m}));$("model").value=m}}choose(m)}
+const refs=()=>sch?.fields.find(f=>f.type==="array"&&/image_urls$/.test(f.name))
+function chips(){const chip=(t,on,f,del)=>{const b=el("button",{type:"button",textContent:t,className:on?"on":"",onclick:()=>{f();stale();chips()}});b.ariaPressed=on;return del?el("span",{},b,el("button",{type:"button",textContent:"×",ariaLabel:"Delete "+t,onclick:()=>confirm("Delete "+t+"?")&&api("delete",del).then(refresh)})):b}
+ $("looks").replaceChildren(...S.looks.map(l=>chip(l.name,look===l.id,()=>look=look===l.id?"":l.id,{kind:"looks",id:l.id})),...(S.looks.length?[]:[el("small",{textContent:"None yet. Teach it one below."})]))
+ $("castChips").replaceChildren(...(refs()?S.cast.map(c=>chip(c.name,who.includes(c.id),()=>who=who.includes(c.id)?who.filter(x=>x!==c.id):[...who,c.id],{kind:"cast",id:c.id})):[]),...(!refs()?[el("small",{textContent:"Pick Cast & references to use your cast."})]:S.cast.length?[]:[el("small",{textContent:"None yet. Add one below."})]))
+ $("moves").replaceChildren(...Object.entries(MOVES).map(([k,v])=>el("details",{open:v.some(x=>moves.includes(x))},el("summary",{textContent:k}),el("div",{className:"chips"},...v.map(m=>chip(m,moves.includes(m),()=>{if(moves.includes(m))moves=moves.filter(x=>x!==m);else if(k[0]==="C"&&v.filter(x=>moves.includes(x)).length>2)say("Three camera moves at most.");else moves.push(m)}))))))}
+function request(){const input={};for(const f of sch.fields){let v=vals[f.name];if(isFile(f))v=v?.length?f.name==="keyframes"?v.map((x,i)=>({image_url:{file:x},frame_index:Math.round(i*(vals.duration??5)*24/Math.max(1,v.length-1))})):f.type==="array"?v.map(x=>({file:x})):{file:v[0]}:undefined;if(v!==undefined&&v!=="")input[f.name]=v;else if(f.required&&f.default==null&&!f.enum)throw Error("Still needed: "+(isText(f)?"what happens":nice(f.name).toLowerCase()));else if(f.required&&f.enum&&f.default==null)input[f.name]=f.enum[0]}
+ const title=(input.prompt||input.text||tool).slice(0,140);if(!$("extras").hidden){let p=input.prompt||"",r=refs(),n=r?(input[r.name]||[]).length:0,tag=/@Image1/.test(r?.help||"")?"@Image":"Image ";const attach=(files,line)=>{const a=n+1;input[r.name]=[...(input[r.name]||[]),...files.map(x=>({file:x}))];n+=files.length;p+="\n"+files.map((_,i)=>tag+(a+i)).join(", ")+" "+line}
+  if(r)for(const c of S.cast.filter(c=>who.includes(c.id)))attach(c.files,`show ${c.name}; keep ${c.name}'s face, body and clothes the same throughout.`)
+  if(moves.length)p+="\nDirection: "+moves.join(", ")+"."
+  const l=S.looks.find(l=>l.id===look);if(l){p+="\nVisual style: "+l.text;if(l.own&&r)attach(l.files,"are for the art style only; don't copy their subject or scene.")}
+  if(r?.max_items&&n>r.max_items)throw Error(`This model takes ${r.max_items} pictures at most; you have ${n}.`);if(p)input.prompt=p.trim()}
+ return{model:$("model").value,input,title}}
+$("go").onclick=()=>run($("go"),quote?"Sending…":"Checking…",async()=>{if(!sch)return;if(quote){const id=quote.id;stale();await api("make",{id});say("In the kiln. It shows up on the right when it's done.");return refresh()}
+ const body=request(),mark=JSON.stringify(body),q=await api("price",body);if(!sch||JSON.stringify(request())!==mark)return say("Settings changed; check the price again.");quote=q;$("cost").textContent=q.usd==null?"fal.ai couldn't give a price for this one. Look at the model's page before you make it.":"About $"+q.usd.toFixed(q.usd<.1?3:2)+" on your fal.ai account.";$("go").textContent=q.usd==null?"Make it (price unknown)":"Make it for $"+q.usd.toFixed(q.usd<.1?3:2)})
+const lookList=[],castList=[],fresh=()=>{$("lookFiles").replaceChildren(drop(lookList,true,"image/*,video/*"));$("castFiles").replaceChildren(drop(castList,true,"image/*"))};fresh()
+$("learn").onclick=()=>run($("learn"),"Studying it, about a minute…",async()=>{const l=await api("learn",{files:lookList,name:$("lookName").value,own:$("own").checked});lookList.length=0;$("lookName").value="";fresh();look=l.id;stale();await refresh();say("Learned: "+l.name)})
+$("addCast").onclick=()=>run($("addCast"),"Saving…",async()=>{await api("cast",{files:castList,name:$("castName").value});castList.length=0;$("castName").value="";fresh();await refresh()})
+$("join").onclick=()=>run($("join"),"Joining…",async()=>{await api("join",{files:picked});picked=[];last="";await refresh()})
+async function use(f){const t=isVid(f)?"Edit a video":isPic(f)?"Animate a picture":"Talking & lip sync",fits=()=>sch?.fields.find(x=>isFile(x)&&kindOf(x.name)===(isVid(f)?"video/*":isPic(f)?"image/*":"audio/*"));if(!fits())await open(t);const x=fits();if(!x)return;if(x.type==="array")(vals[x.name]??=[]).push(f);else vals[x.name]=[f];await choose($("model").value);say("Added to "+tool+".")}
+function jobs(){const b=(t,f)=>el("button",{type:"button",textContent:t,onclick:e=>run(e.target,"…",f)})
+ $("jobs").replaceChildren(...S.jobs.map(j=>el("div",{className:"job"},...j.files.map(f=>el("div",{},media(f,true),el("div",{className:"chips"},b("Use",()=>use(f)),...(isVid(f)?[b("Last frame",()=>api("last_frame",{file:f}).then(refresh)),b(picked.includes(f)?"Joining #"+(picked.indexOf(f)+1):"+ Join",async()=>{picked=picked.includes(f)?picked.filter(x=>x!==f):[...picked,f];jobs()})]:[]),el("a",{href:"/files/"+f,download:f},el("button",{type:"button",tabIndex:-1,textContent:"Save"}))))),...(["waiting","making"].includes(j.status)?[el("div",{className:"bar"})]:[]),el("p",{textContent:j.title}),el("small",{textContent:j.status==="failed"?"Didn't work: "+j.error:j.status==="done"?(j.usd?"about $"+j.usd.toFixed(2):""):j.status+"…"})," ",...(["done","failed"].includes(j.status)?[b("Delete",async()=>{if(confirm("Delete this for good?")){await api("delete",{kind:"jobs",id:j.id});picked=picked.filter(f=>!j.files.includes(f));await refresh()}})]:[]))))
+ if(!S.jobs.length)$("jobs").append(el("p",{className:"soft",textContent:"Nothing yet. Pick a tool, describe a shot, and check the price."}))
+ $("join").hidden=picked.length<2;$("join").textContent=`Join ${picked.length} clips`}
+async function refresh(){if(busy)return;busy=true;try{S=await api("state");$("nokey").hidden=S.key;$("space").textContent=S.mb+" MB used on this Mac";const now=JSON.stringify(S.jobs);if(now!==last){last=now;jobs()}if(sch)chips()}finally{busy=false}}
+refresh().then(()=>{$("nav").append(...Object.keys(S.tools).map(t=>el("button",{type:"button",textContent:t,onclick:()=>open(t)})));open(Object.keys(S.tools)[0]);setInterval(()=>S.jobs.some(j=>["waiting","making"].includes(j.status))&&refresh().catch(()=>{}),4000)})
+</script></body></html>

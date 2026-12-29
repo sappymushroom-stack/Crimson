@@ -39,3 +39,5 @@ data/leads/
 data/ads/
 data/cars/
 data/brief.json
+# Kiln, the video studio: videos, looks, uploads
+data/studio/
