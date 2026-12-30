@@ -36,7 +36,8 @@ DEFAULTS = {
     "report_hour": 17,
     "build_ahead": True,   # build a draft site for every business it has contacted, before they answer
     "auto_deliver": True,  # after a yes, email them pictures of the site without waiting for him
-    "meeting_hours": [10, 17],   # weekdays, when he can show an owner their site on video (Mac's time)
+    "meeting_hours": [14, 20],   # weekdays, when he can show an owner their site on video (Mac's time; his hours)
+    "weekend_hours": [10, 17],   # the same for Saturday and Sunday; [0, 0] for none
     "send_from": "",       # sending turns itself on this day (setup sets it, so a new mailbox can warm up)
     "offer": "a custom website",
     "price": "websites start at $500, and the exact price depends on what they need",   # ads: crimson/ads/

@@ -29,7 +29,7 @@ waiting with `crimson leads drafts`; start sooner with `crimson leads on`. It se
 - Builds a draft website for every business it has emailed (or that you phoned: `called <id> later`). They stay on this Mac.
 - Offers a 20-minute video meeting. When the owner picks an open time it confirms with your link and an invite, puts it on
   your calendar, and reminds you 20 minutes before. You share your screen with `crimson leads open <id>`.
-  Your hours: `crimson leads set meeting_hours 10-17` (weekdays). It can't see other things on your calendar.
+  Your hours: `crimson leads set meeting_hours 14-20` (weekdays) and `set weekend_hours 10-17`. It can't see other things on your calendar.
 - After a yes it emails pictures of the site, once Claude has checked nothing looks broken.
 Yours: the meetings, phone calls, payment, and `crimson leads publish <id>`.
 Switches: `crimson leads set build_ahead off` (build only after a yes), `crimson leads set auto_deliver off` (you send pictures).

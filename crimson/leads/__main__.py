@@ -28,7 +28,8 @@
   done ID             you've handled what it asked you for
   areas "City, ST" ...            where to look
   set offer|price "words"         what you sell and for how much (video ads: crimson ads)
-  set meeting_hours 10-17         when you can take video meetings (weekdays, your time)
+  set meeting_hours 14-20         when you can take video meetings on weekdays (your time)
+  set weekend_hours 10-17         the same for Saturday and Sunday (0-0 for none)
   set build_ahead|auto_deliver on|off      build a site for everyone contacted; email it after a yes without asking you
   rewrite             write the waiting first emails again
   set per_day|call_list N         how many emails (at most) and calls a day
@@ -88,11 +89,11 @@ def main(args):
         store.set_setting(**{rest[0]: min(int(rest[1]), 50)})
     elif cmd == "set" and len(rest) == 2 and rest[0] in ("build_ahead", "auto_deliver") and rest[1] in ("on", "off"):
         store.set_setting(**{rest[0]: rest[1] == "on"})
-    elif cmd == "set" and len(rest) == 2 and rest[0] == "meeting_hours" and re.fullmatch(r"\d{1,2}-\d{1,2}", rest[1]):
+    elif cmd == "set" and len(rest) == 2 and rest[0] in ("meeting_hours", "weekend_hours") and re.fullmatch(r"\d{1,2}-\d{1,2}", rest[1]):
         a, b = map(int, rest[1].split("-"))
-        if not 0 <= a < b <= 24:
-            sys.exit("Use 24-hour times, like 10-17.")
-        store.set_setting(meeting_hours=[a, b])
+        if not (0 <= a < b <= 24 or (a == b == 0 and rest[0] == "weekend_hours")):
+            sys.exit("Use 24-hour times, like 14-20.")
+        store.set_setting(**{rest[0]: [a, b]})
     elif cmd == "rewrite":
         print("Rewrote", bot.rewrite())
     elif cmd == "called" and len(rest) >= 2:

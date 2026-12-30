@@ -3,7 +3,7 @@
 The bot offers open times in the owner's own time zone, and code (never Claude) checks the time is really free, writes the
 confirmation with the link, attaches a calendar invite and puts it on the Mac's calendar.
 His one permanent room is LEADS_MEETING_LINK in .env (Google Meet: New meeting > Create a meeting for later).
-Hours he takes meetings: crimson leads set meeting_hours 10-17   (weekdays, this Mac's time).
+Hours he takes meetings, in this Mac's time: crimson leads set meeting_hours 14-20 (weekdays), set weekend_hours 10-17.
 It doesn't see other things on his calendar, only meetings it booked itself."""
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -43,17 +43,18 @@ def start_of(x):
 def open_times(x, now=None):
     """Free starts, as times in the owner's zone."""
     now = now or datetime.now().astimezone()
-    first, last = store.settings()["meeting_hours"]
+    s = store.settings()
     taken = [start_of(y) for y in store.leads() if y.get("meeting") and y["id"] != x["id"]]
     out, tz = [], ZoneInfo(zone(x))
     for d in range(DAYS_AHEAD + 1):
         day = now.replace(tzinfo=None, hour=0, minute=0, second=0, microsecond=0) + timedelta(days=d)
-        if day.weekday() > 4 or day.strftime("%m-%d") in CLOSED:
+        if day.strftime("%m-%d") in CLOSED:
             continue
+        first, last = s["weekend_hours" if day.weekday() > 4 else "meeting_hours"]
         for half in range(first * 2, last * 2):
             t = (day + timedelta(minutes=30 * half)).astimezone()   # a plain time is this Mac's time
             theirs = t.astimezone(tz)
-            if t < now + timedelta(hours=NOTICE_HOURS) or not 8 <= theirs.hour < 18:
+            if t < now + timedelta(hours=NOTICE_HOURS) or not 8 <= theirs.hour < 20:   # never late in the evening for them
                 continue
             if all(abs(t - other) >= timedelta(minutes=MINUTES) for other in taken):
                 out.append(theirs)
