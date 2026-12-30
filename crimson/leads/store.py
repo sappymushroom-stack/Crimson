@@ -34,13 +34,13 @@ DEFAULTS = {
     "followup_days": 4,    # one polite follow-up if there's no answer
     "call_list": 15,       # businesses to phone, per day
     "report_hour": 17,
-    "build_ahead": True,   # build a draft site for every business it has contacted, before they answer
+    "build_ahead": True,   # build a free preview site before the first email, and for the day's call list
     "auto_deliver": True,  # after a yes, email them pictures of the site without waiting for him
     "meeting_hours": [14, 20],   # weekdays, when he can show an owner their site on video (Mac's time; his hours)
     "weekend_hours": [10, 17],   # the same for Saturday and Sunday; [0, 0] for none
     "send_from": "",       # sending turns itself on this day (setup sets it, so a new mailbox can warm up)
     "offer": "a custom website",
-    "price": "websites start at $500, and the exact price depends on what they need",   # ads: crimson/ads/
+    "price": "the website is $500 if they want to keep it. Seeing the preview is free, with no obligation",   # ads: crimson/ads/
     # It works through these one a day. Change with: crimson leads areas "Boise, ID" "Austin, TX"
     "areas": ["Boise, ID", "Tulsa, OK", "Knoxville, TN", "Spokane, WA", "Wichita, KS", "Mobile, AL", "Reno, NV",
               "Des Moines, IA", "Tucson, AZ", "Greensboro, NC", "Fresno, CA", "Toledo, OH", "El Paso, TX",

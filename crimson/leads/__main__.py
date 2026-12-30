@@ -30,8 +30,9 @@
   set offer|price "words"         what you sell and for how much (video ads: crimson ads)
   set meeting_hours 14-20         when you can take video meetings on weekdays (your time)
   set weekend_hours 10-17         the same for Saturday and Sunday (0-0 for none)
-  set build_ahead|auto_deliver on|off      build a site for everyone contacted; email it after a yes without asking you
-  rewrite             write the waiting first emails again
+  set build_ahead|auto_deliver on|off      build a free preview for everyone before contacting them; email it after a yes
+  rewrite             write the waiting first emails and today's call lines again
+  previews [N]        build the waiting preview sites now, instead of a few every 5 minutes
   set per_day|call_list N         how many emails (at most) and calls a day
 """
 import json
@@ -94,6 +95,9 @@ def main(args):
         if not (0 <= a < b <= 24 or (a == b == 0 and rest[0] == "weekend_hours")):
             sys.exit("Use 24-hour times, like 14-20.")
         store.set_setting(**{rest[0]: [a, b]})
+    elif cmd == "previews":
+        with store.only_one("tick") as mine:   # so the server doesn't build the same one
+            print("Built", bot.build_some(int(rest[0]) if rest else 3)) if mine else print("The bot is busy; it's probably building them. Try again in a few minutes.")
     elif cmd == "rewrite":
         print("Rewrote", bot.rewrite())
     elif cmd == "called" and len(rest) >= 2:

@@ -95,7 +95,7 @@ def review(x):
         images = [base64.b64encode(f.read_bytes()).decode() for f in shots]
     seen = ("The pictures show the top of their home page now: first on a phone, then on a computer." if images else
             "They have no working website, so there are no pictures.")
-    d = claude.ask(f"""A web designer is about to email this business, offering a new website from $500. Decide honestly if there's a
+    d = claude.ask(f"""A web designer is about to email this business, offering a new website for $500. Decide honestly if there's a
 good reason to write. {seen}
 
 problems: 0-3 things in the PICTURES that would really cost them customers, each a short plain phrase a stranger could

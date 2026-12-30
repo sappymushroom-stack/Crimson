@@ -25,14 +25,16 @@ Setup asks if the mailbox is new. If it is, emailing starts by itself two weeks 
 waiting with `crimson leads drafts`; start sooner with `crimson leads on`. It sends 10 new emails a day at first and grows to 25. Stop any time: `crimson leads off`.
 
 ## What it does on its own
+- Builds a free preview website for a business, then emails to say it's ready: free to look at, $500 to keep.
 - Emails businesses on weekdays, one follow-up after 4 days, and answers replies (5 per owner, then it asks you).
-- Builds a draft website for every business it has emailed (or that you phoned: `called <id> later`). They stay on this Mac.
+- Builds previews for the day's call list too, a few every 5 minutes. They stay on this Mac; `crimson leads preview <id>` makes
+  a link you can text an owner who wants to see it. Build faster: `crimson leads previews 10`.
 - Offers a 20-minute video meeting. When the owner picks an open time it confirms with your link and an invite, puts it on
   your calendar, and reminds you 20 minutes before. You share your screen with `crimson leads open <id>`.
   Your hours: `crimson leads set meeting_hours 14-20` (weekdays) and `set weekend_hours 10-17`. It can't see other things on your calendar.
 - After a yes it emails pictures of the site, once Claude has checked nothing looks broken.
 Yours: the meetings, phone calls, payment, and `crimson leads publish <id>`.
-Switches: `crimson leads set build_ahead off` (build only after a yes), `crimson leads set auto_deliver off` (you send pictures).
+Switches: `crimson leads set build_ahead off` (build only after they answer), `crimson leads set auto_deliver off` (you send pictures).
 
 ## After a yes
 1. The website is in data/leads/sites/<id>/. Look: `crimson leads open <id>`

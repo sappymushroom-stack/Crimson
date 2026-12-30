@@ -79,16 +79,22 @@ def write_drafts(limit=None):
             for y in all_leads:
                 if y["id"] == x["id"] and y["status"] == x["status"]:
                     y["draft"] = draft
+                    if s["build_ahead"]:   # the preview gets built before this email may go out
+                        y["job"] = {"website": "todo", **(y.get("job") or {})}
                     made += 1
     return made
 
 
 def rewrite():
-    """The waiting first emails, written again (after the offer changed). A failure keeps the old one."""
-    n = 0
+    """The waiting first emails and today's call lines, written again (after the offer changed). A failure keeps the old one."""
+    n, ahead = 0, store.settings()["build_ahead"]
+    calls = [x for x in store.leads("call") if x.get("listed") == store.today()]
+    lines = writer.call_openers(calls) if calls else {}
+    for x in calls:
+        store.update(x["id"], opener=lines.get(x["id"], x.get("opener", "")), **({"job": {"website": "todo", **(x.get("job") or {})}} if ahead else {}))
     for x in store.leads("new"):
         if (x.get("draft") or {}).get("kind") == "first":
-            store.update(x["id"], draft=writer.first(x))
+            store.update(x["id"], draft=writer.first(x), **({"job": {"website": "todo", **(x.get("job") or {})}} if ahead else {}))
             n += 1
     return n
 
@@ -127,7 +133,7 @@ def answer_replies():
             change.update(_change_request(x, d.get("changes") or d.get("summary") or ""))
         elif meaning == "approve":
             change.update(approved=store.now(), needs_him=change["needs_him"] or
-                          f"They're happy with the website. Sort out payment, then: crimson leads publish {x['id']}")
+                          f"They want to keep the website. Collect {_price()}, then: crimson leads publish {x['id']}")
         elif meaning == "call":
             change["needs_him"] = change["needs_him"] or "They'd like a phone call."
         s = store.settings()
@@ -223,6 +229,10 @@ def _re(x):
     return subj if subj.lower().startswith("re:") else "Re: " + subj
 
 
+def built(x):
+    return (x.get("job") or {}).get("website") == "ready" and (maker.folder(x) / "index.html").exists()
+
+
 # ---------------------------------------------------------------- sending
 def _bouncing():
     recent = [x for x in store.leads() if _ours(x, "first") and store.age_days(_ours(x, "first")[0]["at"]) < 7]
@@ -251,7 +261,7 @@ def send_next():
                 store.set_setting(sending=False)
                 notify("Too many emails bounced, so I stopped sending. Say 'leads status' for details.")
                 return
-            nxt = next((x for x in store.leads("sent", "new") if x.get("draft")), None)
+            nxt = next((x for x in store.leads("sent", "new") if x.get("draft") and (x["status"] == "sent" or not s["build_ahead"] or built(x))), None)
             if nxt:
                 mail.send(nxt["id"])
         except Exception as e:   # wrong password, limit reached, server down: stop rather than hammer it
@@ -268,11 +278,14 @@ def send_next():
 
 # ---------------------------------------------------------------- building for clients
 def build_next():
-    """One website per tick: owners who said yes, then booked meetings (soonest first), then everyone else who was contacted."""
+    """One website per tick: owners who said yes, then booked meetings (soonest first), then previews for
+    the waiting first emails, then the call list. Returns True if it worked on one."""
     if time.time() < _down["until"]:
         return
-    order = lambda x: (x["status"] != "won", (x.get("meeting") or {}).get("at") or "9", int(x["id"]))
-    for x in sorted(store.leads("won", "replied", "sent", "call"), key=order):
+    order = lambda x: (x["status"] != "won", (x.get("meeting") or {}).get("at") or "9", x["status"] == "call", int(x["id"]))
+    for x in sorted(store.leads("won", "replied", "sent", "new", "call"), key=order):
+        if x["status"] == "new" and not x.get("draft"):
+            continue
         for what, state in (x.get("job") or {}).items():
             if state not in ("todo", "change") or (x["status"] == "call" and x.get("bounced")):
                 continue
@@ -299,10 +312,19 @@ def build_next():
             now = store.get(x["id"])
             job = {**(now.get("job") or {}), what: done}
             store.update(x["id"], job=job, note=text, **{f"{what}_tries": 0 if done == "ready" else tries},
-                         **({"ready_at": store.now()} if done == "ready" and what == "website" else {}))
+                         **({"ready_at": store.now()} if done == "ready" and what == "website" else {}),
+                         **({"draft": None, "tries": 3} if done == "failed" and now["status"] == "new" else {}))   # nothing to show: no email
             if done != "todo" and (now["status"] == "won" or now.get("meeting")):   # the rest are in the report
                 notify(text)
-            return
+            return True
+
+
+def build_some(most=3):
+    """A few websites, one after another (each takes a minute or two)."""
+    n = 0
+    while n < most and build_next():
+        n += 1
+    return n
 
 
 def deliver_ready():
@@ -338,6 +360,11 @@ def files_for(x):
     return [str(f) for f in made if f.exists()]
 
 
+def _price():
+    m = re.search(r"\$[\d,]+", store.settings()["price"])
+    return m.group(0) if m else "we'll agree it first"
+
+
 def deliver(lead_id):
     """Email the client the pictures of the site and/or the video."""
     x = store.get(lead_id)
@@ -364,7 +391,7 @@ def deliver(lead_id):
             + "\n\nHave a look and tell me what you'd change, or if it's good to go."
             + (f" I'll walk you through it on {x['meeting']['said']}." if x.get("meeting") and not x["meeting"].get("over") else
                " I can also walk you through it on a short video call, if you tell me a day that suits.")
-            + ("" if live else " Nothing goes live until you're happy with it."))
+            + ("" if live else f" Looking is free. The price, if you decide to keep it: {_price()}. Nothing goes live until you're happy with it."))
     store.update(lead_id, delivered=store.now(), draft={"kind": "delivery", "subject": _re(x), "files": files, "body": body})
     return x
 
@@ -422,7 +449,8 @@ def call_list():
             store.log("openers_failed", error=str(e)[:200])
             lines = {}
         for x in pool:
-            store.update(x["id"], listed=store.today(), opener=lines.get(x["id"], ""))
+            job = {"website": "todo", **(x.get("job") or {})} if store.settings()["build_ahead"] else x.get("job")
+            store.update(x["id"], listed=store.today(), opener=lines.get(x["id"], ""), job=job)
         todays = [x for x in store.leads("call") if x.get("listed") == store.today()]
     return todays
 
@@ -473,7 +501,8 @@ def report():
         out += ["", "## Call these"]
         for x in calls:
             out.append(f"- **{store.show_phone(x['phone'])}** {x['name']}, {x['kind']}, {x['area']} (#{x['id']}). "
-                       + "; ".join(x["issues"]) + (f". Say: \"{x['opener']}\"" if x.get("opener") else ""))
+                       + "; ".join(x["issues"]) + (f". Preview: `crimson leads open {x['id']}`" if built(x) else "")
+                       + (f". Say: \"{x['opener']}\"" if x.get("opener") else ""))
             out += [f"  - {u}" for u in x["social"][:3]]
     text = "\n".join(out) + "\n"
     (store.REPORTS / f"{store.today()}.md").write_text(text, encoding="utf-8")
@@ -527,7 +556,7 @@ def tick():
             answer_replies()
         deliver_ready()
         send_next()
-        build_next()
+        build_some()
         h = datetime.now().hour
         if h >= 6 and s.get("found_on") != store.today():
             store.set_setting(found_on=store.today())
