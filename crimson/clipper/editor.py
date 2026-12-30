@@ -1,13 +1,14 @@
 """The editing room for clips: ffmpeg (bundled) + Whisper, borrowed from the Reels bot's editor.
 
-render_short(): 1080x1920 Short. faces.py looks for the streamer first: a big face is followed by a moving
-  crop ("track"), a facecam over gameplay becomes facecam-on-top / game-below ("split"). Otherwise Claude's
-  layout stands: "fill" crops at a fixed spot, "blur" keeps the whole frame on a blurred copy of itself. Hook at the top, the streamer's name, and clip-channel captions: 3 words at a time,
+render_short(): 1080x1920 Short. With a people.Track the crop follows the streamer himself ("track"). Without one,
+  faces.py follows the biggest face. A facecam over gameplay becomes facecam-on-top / game-below ("split"). Otherwise
+  Claude's layout stands: "fill" crops at a fixed spot, "blur" keeps the whole frame on a blurred copy of itself. Hook at the top, the streamer's name, and clip-channel captions: 3 words at a time,
   the word being said pops in yellow.
 render_long(): 1920x1080 compilation, each moment with a label and smaller captions, joined end to end.
 thumbnail(): 1280x720 frame with big outlined text.
 """
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -108,8 +109,8 @@ def _even(n):
     return max(2, int(round(n / 2)) * 2)
 
 
-def _framing(src, start, dur, layout, W, H, work, stem):
-    """Pick the crop from where the face is. Returns (layout actually used, ffmpeg video chain or None)."""
+def _framing(src, start, dur, layout, W, H, work, stem, track=None):
+    """Pick the crop from where the streamer is. Returns (layout actually used, ffmpeg video chain or None)."""
     if layout not in ("fill", "blur"):
         return layout, None
     try:
@@ -118,6 +119,11 @@ def _framing(src, start, dur, layout, W, H, work, stem):
     except Exception as e:
         store.log("face_tracking_failed", error=str(e)[:200])
         return layout, None
+    seen = track.seen(start, start + dur) if track else 0
+    if seen >= 0.3 and (fr or {}).get("mode") != "split":     # we know who he is: follow him, not just any face
+        win = W / H / (sw / sh)
+        fr = {"mode": "track", "win": win, "centers": track.path(start, dur, win),
+              "why": f"the streamer, seen {seen:.0%}, face clear {track.clear(start, start + dur):.0%}"}
     store.log("framing", clip=stem, asked=layout, found=(fr or {}).get("mode"), why=(fr or {}).get("why", ""))
     if fr and fr["mode"] == "split":
         x, y, w = fr["face"]
@@ -141,10 +147,10 @@ PIECE_ENC = ["-c:v", "libx264", "-preset", "fast", "-crf", "14", "-pix_fmt", "yu
              "-c:a", "aac", "-b:a", "256k", "-ar", "48000", "-ac", "2"]
 
 
-def _frame_segment(src, a, b, layout, focus, out, has_audio, W=1080, H=1920):
+def _frame_segment(src, a, b, layout, focus, out, has_audio, W=1080, H=1920, track=None):
     """One stretch of the source, framed for 9:16 (face tracking / facecam split / fill / blur), no text yet."""
     work = Path(out).parent
-    used, video = _framing(src, a, b - a, layout, W, H, work, Path(out).stem)
+    used, video = _framing(src, a, b - a, layout, W, H, work, Path(out).stem, track)
     if not video:
         if layout == "blur":
             fill = f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
@@ -175,7 +181,7 @@ def _zoom_chain(punch, W=1080, H=1920, amount=0.12, hold=0.7):
 
 
 def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transcript=(), captions=True,
-                 streamer="", music=None, tease=None, story=(), punch=()):
+                 streamer="", music=None, tease=None, story=(), punch=(), track=None):
     """The Short: [cold-open tease] + main cut, then hook, story cards, captions, punch-ins and music on top."""
     W, H = 1080, 1920
     info = probe(src)
@@ -194,7 +200,7 @@ def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transc
     pieces, used = [], layout
     for k, (a, b) in enumerate(segs):
         piece = work / f"{stem}.part{k}.mp4"
-        u = _frame_segment(src, a, b, layout, focus, piece, info["audio"], W, H)
+        u = _frame_segment(src, a, b, layout, focus, piece, info["audio"], W, H, track)
         used = u if (a, b) == (start, end) else used
         pieces.append(piece)
     joined = work / f"{stem}.joined.mp4"
@@ -214,18 +220,36 @@ def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transc
         f"Style: Cap,{FONT},86,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,0,0,1,8,3,2,70,70,470,1",
         f"Style: Name,{FONT},46,&H00FFFFFF,&H00FFFFFF,&H00000000,&H90000000,0,0,0,0,100,100,1,0,1,4,2,8,60,60,190,1",
     ])
+
+    def text_y(t0, t1, size, text):
+        """How far down a card goes: the top if his head isn't there, otherwise the spot that covers him least."""
+        if not track or used != "track":
+            return 300
+        heads = track.heads(start + max(t0 - offset, 0), start + t1 - offset) if t1 > offset else []
+        if offset and t0 < offset:
+            heads += track.heads(segs[0][0] + t0, segs[0][0] + min(t1, offset))
+        tall = (1 + int(len(text) * size * 0.72 / (W - 150))) * size * 1.25 + 40
+
+        def hidden(y):
+            return sum(max(0, min(y + tall, b * H) - max(y - 20, a * H)) / max((b - a) * H, 1) for a, b in heads)
+        spots = [300, 1000, 820, 640]
+        best = min(hidden(y) for y in spots)
+        return next(y for y in spots if hidden(y) <= best + 0.05 * len(heads))
+
     pop = "{\\fad(120,80)}"   # story cards fade in (scaling would re-wrap the lines)
     if streamer:
         lines.append(f"Dialogue: 0,{_t(0)},{_t(total)},Name,,0,0,0,,{_esc(streamer).upper()}")
     if hook:  # still and full size from frame 0: any scale animation re-wraps the lines and reads as flicker
-        lines.append(f"Dialogue: 2,{_t(0)},{_t(min(2.8, total))},Hook,,0,0,0,,{_esc(_screen_text(hook)).upper()}")
+        lines.append(f"Dialogue: 2,{_t(0)},{_t(min(2.8, total))},Hook,,0,0,"
+                     f"{text_y(0, min(2.8, total), 88, _screen_text(hook))},,{_esc(_screen_text(hook)).upper()}")
     for card in story or []:
         try:
             at, text = max(2.8, float(card.get("at", 0))), _screen_text(card.get("text", ""))
         except (TypeError, ValueError, AttributeError):
             continue
         if text and at < total - 1:
-            lines.append(f"Dialogue: 1,{_t(at)},{_t(min(at + 2.4, total))},Story,,0,0,0,,{pop}{_esc(text).upper()}")
+            lines.append(f"Dialogue: 1,{_t(at)},{_t(min(at + 2.4, total))},Story,,0,0,"
+                         f"{text_y(at, min(at + 2.4, total), 68, text)},,{pop}{_esc(text).upper()}")
     if captions:
         if offset:
             lines += [_shift(ln, 0) for ln in _caption_lines(transcript, segs[0][0], segs[0][1], "Cap")]
@@ -365,6 +389,31 @@ def transcribe_range(audio, start, end, model=None, hint=None):
         out.append({"start": start + float(s.start), "end": start + float(s.end), "text": s.text.strip(),
                     "words": [(start + float(w.start), start + float(w.end), w.word.strip()) for w in (s.words or [])]})
     return out
+
+
+def strips(video, out, tile, cols, rows, every=1.0):
+    """Small labeled frames of the whole video, one per `every` seconds, on as many sheets as it takes: quick moves
+    (a flip, a catch) fall between the bigger, sparser frames."""
+    out = Path(out)
+    tmp = out.with_suffix(".frames")
+    tmp.mkdir(exist_ok=True)
+    try:
+        run(["-i", str(video), "-vf", f"fps={1 / every},scale={tile[0]}:{tile[1]}", "-q:v", "4", str(tmp / "%04d.jpg")])
+        shots, sheets = sorted(tmp.glob("*.jpg")), []
+        for n in range(0, len(shots), cols * rows):
+            part = shots[n:n + cols * rows]
+            sheet = Image.new("RGB", (tile[0] * cols, tile[1] * -(-len(part) // cols)))
+            for i, f in enumerate(part):
+                img = Image.open(f).convert("RGB")
+                ImageDraw.Draw(img).text((4, 2), f"{(n + i + 0.5) * every:.1f}s", font=_font(18), fill=(255, 255, 0),
+                                         stroke_width=2, stroke_fill=(0, 0, 0))
+                sheet.paste(img, ((i % cols) * tile[0], (i // cols) * tile[1]))
+            path = out.with_name(f"{out.stem}{len(sheets) + 1}.jpg")
+            sheet.save(path, quality=85)
+            sheets.append(path)
+        return sheets
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
 
 
 def qa_sheet(video, out, extra=()):

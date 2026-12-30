@@ -121,7 +121,8 @@ def frame(src, start, dur, src_w, src_h, out_w=1080, out_h=1920, ffmpeg="ffmpeg"
     x = statistics.median(f[0] for f in seen)
     y = statistics.median(f[1] for f in seen)
     x_spread = statistics.pstdev(f[0] for f in seen)
-    if w < 0.075 and x_spread < 0.03 and (x < 0.3 or x > 0.7):
+    y_spread = statistics.pstdev(f[1] for f in seen)
+    if w < 0.075 and x_spread < 0.02 and y_spread < 0.03 and (x < 0.3 or x > 0.7):
         return {"mode": "split", "face": (x, y, w), "why": f"facecam at x={x:.2f}, width {w:.2f}"}
     return {"mode": "track", "centers": _path(picked, dur, win), "win": win,
             "why": f"face in {len(seen)}/{len(picked)} samples, width {w:.2f}"}

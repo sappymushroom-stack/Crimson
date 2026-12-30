@@ -18,7 +18,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import music, director, editor, learn, moments, scout, store, youtube, ytdl
+from . import music, director, editor, learn, moments, people, scout, store, youtube, ytdl
 
 _running = set()   # names of the background jobs going right now
 _busy = {"making": False, "posting": False, "batch": False, "failed_at": 0, "what": ""}
@@ -151,10 +151,60 @@ def _qa(name, video, plan, work, k):
     try:
         cards = [c.get("at", 0) + 0.8 for c in plan.get("story") or [] if isinstance(c, dict)]
         sheet = editor.qa_sheet(video, work / f"qa{k + 1}.jpg", extra=cards)
-        return director.qa_short(name, sheet, plan, work)
+        all_of_it = editor.strips(video, work / f"qa{k + 1}-all", (135, 240), 12, 5)
+        return director.qa_short(name, sheet, plan, work, [p.name for p in all_of_it])
     except Exception as e:
         store.log("qa_failed", error=str(e)[:200])
         return {"pass": True, "why": "check failed to run"}
+
+
+def _find_streamer(src, dur, name, m, work, k):
+    """A people.Track that follows the streamer, or None (the editor then follows the biggest face, as before)."""
+    found = None
+    try:
+        found = people.scan(src, dur, editor.ffmpeg())
+        refs = people.pick(found, name, m.get("what", ""), director.ask, work, f"who{k + 1}.jpg")
+        track = people.Track(found, refs) if refs else None
+        store.log("streamer_found", clip=k, refs=len(refs), seen=track and round(track.seen(0, dur), 2))
+        return track
+    except director.ClaudeDown:
+        raise
+    except Exception as e:
+        store.log("streamer_not_found", error=str(e)[:200])
+        return None
+    finally:
+        if found:
+            people.close(found)
+
+
+def _things(show):
+    """The plan's [start, end, x] stretches, minus any that don't make sense."""
+    out = []
+    for s in show if isinstance(show, list) else []:
+        try:
+            a, b, x = (float(v) for v in s)
+        except (TypeError, ValueError):
+            continue
+        if b - a >= 1 and 0 <= x <= 1:
+            out.append((a, b, x))
+    return out[:3]
+
+
+def _clear_opening(plan, track, dur):
+    """A cold open where he can't be seen gets moved to the nearest clear view of him, or dropped."""
+    tease = plan.get("tease")
+    if not track or not isinstance(tease, list) or len(tease) != 2 or plan.get("tease_shows") == "thing":
+        return
+    a, b = float(tease[0]), float(tease[1])
+    na, nb, share = track.best_near(a, b, 3, 0, dur) if track.clear(a, b) < 0.7 else (a, b, 1)
+    plan["tease"] = [na, nb] if share >= 0.6 else None
+    if plan["tease"] != tease:
+        store.log("tease_moved", was=tease, now=plan["tease"])
+    if plan["tease"] is None:      # everything timed on the finished Short moves up by the lost tease
+        for c in plan.get("story") or []:
+            if isinstance(c, dict):
+                c["at"] = max(2.8, float(c.get("at", 0)) - (b - a))
+        plan["punch"] = [float(p) - (b - a) for p in plan.get("punch") or [] if float(p) > b - a]
 
 
 def _music_for(m):
@@ -187,8 +237,18 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
     dur = editor.probe(src)["duration"]
     transcript = editor.transcribe_clip(src, name)
     clip = {"duration": dur, "transcript": transcript, "what": m.get("what", ""),
-            "sheet": editor.frame_sheet(src, dur, work / f"moment{k + 1}.jpg", n=8)}
+            "sheet": editor.frame_sheet(src, dur, work / f"moment{k + 1}.jpg", n=20),
+            "strips": [p.name for p in editor.strips(src, work / f"every{k + 1}-", (256, 144), 6, 5)]}
+    track = _find_streamer(src, dur, name, m, work, k)
+    if track:
+        spans = ", ".join(f"{x}-{y}" for x, y in track.clear_ranges()) or "never for long"
+        clip["visible"] = (f"{name}'s face is fully in the picture and sharp only at these seconds: {spans}.\n"
+                           "The first 1.5s viewers see (the tease, or the main cut's start without one) and the last 2s must "
+                           "fall inside them, unless the frames show something even more striking there.\n")
     plan = director.plan_short(name, clip, work, experiment)
+    if track:
+        track.show = _things(plan.get("show"))
+    _clear_opening(plan, track, dur)
     bank_entry = {"id": f"{stamp}-{k}", "streamer": name, "stream_id": stream["id"], "stream_url": stream["url"],
                   "stream_title": stream["title"], "src": str(src), "src_from": a, "what": m.get("what", ""),
                   "score": plan.get("score", m.get("score")), "found": store.now(),
@@ -197,15 +257,15 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
         store.log("short_dropped", why=plan.get("why", ""))
         return None
     out = store.OUT / f"{stamp}-{k}.mp4"
-    track = _music_for(plan.get("music"))
+    song = _music_for(plan.get("music"))
 
     def render(hook):
         return editor.render_short(
             src, out, float(plan.get("start", 0)), float(plan.get("end", 30)),
             layout=plan.get("layout", "fill"), focus=plan.get("focus", 0.5), hook=str(hook or "")[:60],
             transcript=transcript, captions=plan.get("captions", True) is not False, streamer=name,
-            music=track and {"file": track["file"], "volume": track["volume"], "start": min(track["seconds"] * 0.15, 20)},
-            tease=plan.get("tease"), story=plan.get("story") or [], punch=plan.get("punch") or [])
+            music=song and {"file": song["file"], "volume": song["volume"], "start": min(song["seconds"] * 0.15, 20)},
+            track=track, tease=plan.get("tease"), story=plan.get("story") or [], punch=plan.get("punch") or [])
 
     cut = render(plan.get("hook"))
     qa = _qa(name, out, plan, work, k)
@@ -221,8 +281,8 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
             return None
         # Kept as a backup: it only posts when no clip that passed is ready, so the daily 3 never run dry.
         plan["score"] = max(1, float(plan.get("score") or 6) - 3)
-    if track:
-        music.mark_used(track["title"])
+    if song:
+        music.mark_used(song["title"])
     moments.mark_used(stream["id"], a + cut["start"], a + cut["end"])
     fixed = [str(h).lstrip("#") for h in store.settings()["streamers"].get(name, {}).get("hashtags", [])]
     tags = fixed + [str(t).lstrip("#") for t in (plan.get("tags") or []) if str(t).lstrip("#").lower() not in
@@ -235,7 +295,7 @@ def _one_short(stamp, k, name, stream, m, work, experiment):
         "tags": tags, "hook": plan.get("hook", ""), "layout": plan.get("layout", "fill"),
         "captions": plan.get("captions", True), "what": m.get("what", ""), "trend": m.get("trend", ""),
         "score": plan.get("score"), "why": plan.get("why", ""), "experiment": experiment,
-        "music": track and {k2: track[k2] for k2 in ("title", "artist", "mood", "genre", "volume")},
+        "music": song and {k2: song[k2] for k2 in ("title", "artist", "mood", "genre", "volume")},
         "music_why": (plan.get("music") or {}).get("why", ""),
         "story": plan.get("story") or [], "punch": plan.get("punch") or [],
         "qa": {k2: qa.get(k2) for k2 in ("first_second", "hook", "payoff", "broken", "why")}, "qa_pass": passed,

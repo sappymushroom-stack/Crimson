@@ -171,13 +171,17 @@ WHAT'S GOING VIRAL RIGHT NOW:
 {exp}
 THE FOOTAGE: {clip['duration']:.1f}s long (times below are seconds into THIS footage). What happens: {clip['what']}
 Frames: read {clip['sheet'].name} (each frame is labeled with its time; the stream is 16:9).
+Then read {', '.join(clip.get('strips') or [])}: one small frame per second of all of it. Look there for the single most
+striking instant (mid-air, the impact, the reveal, the peak face): that's the tease, and the cut must include it.
 Speech: {words}
-
+{clip.get('visible', '')}
 Plan the Short:
 - start/end (seconds in this footage): the main cut. Start right on the action (no dead air), end ON the payoff
   line. 12-38s.
 - tease: [start, end] of 0.8-1.8s taken from the PAYOFF (the peak reaction / the most striking frame), shown
   FIRST as a cold open before the main cut, or null if the main cut's first second is already the peak.
+- tease_shows: "him" if the tease works because of his face/reaction, "thing" if it's a stunt, object or event you can SEE
+  in the frames (a flip mid-air, a blast, a crash, a reveal).
 - story: 1-3 story cards in our own voice, max 7 words each, UPPERCASE ok, at seconds into the FINISHED Short
   (the tease plays first, then the main cut from its start). Context, stakes or a take the footage doesn't
   say; never a repeat of the captions; none in the first 2.5s (the hook is there).
@@ -185,9 +189,15 @@ Plan the Short:
 - layout: "fill" crops the 16:9 stream to fill the phone screen (best when one person/face is the focus);
   "blur" shows the whole 16:9 frame across the middle on a blurred copy (best when the whole frame matters,
   e.g. two people far apart, gameplay, a facecam in a corner).
+  Prefer "fill": it follows the streamer by itself. "blur" makes everything small on a phone, so use it only when
+  the clip makes no sense without the whole frame.
 - focus: for "fill", where the action is across the frame, 0.0 = left edge, 0.5 = center, 1.0 = right edge.
   (The editor tracks the streamer's face itself and switches to facecam-over-gameplay when it sees one;
   focus is only the fallback when no face is found.)
+- show: with "fill" the crop is only a third of the picture wide and stays on the streamer. Where a thing matters more
+  than his face for a moment (the gift, the shadow on the wall, the ball going in) and it sits away from him, list
+  [start, end, x]: seconds in THIS footage, x = the thing's middle across the frame, 0.0-1.0. At least 1.2s each, at
+  most 3, only for things you can see in the frames; [] when his face is the point.
 - hook: on-screen text from frame 0 to about 2.8s, max 6 words, following the hook rules above. Required.
   On-screen text (hook, story cards) can't show emoji; put emoji in the title only. The hook must not just
   repeat what he says in the first seconds (the captions show that): add what the footage doesn't say.
@@ -199,18 +209,19 @@ Plan the Short:
   avoids it, or nothing you can see pays off. Low expected views, a mild reaction, which streamer it is, or not fitting
   the experiment are reasons for a lower score, never for "keep": false.
 Reply with ONLY JSON:
-{{"keep": true, "start": 0.0, "end": 30.0, "tease": [31.0, 32.4], "story": [{{"at": 6.0, "text": ""}}],
- "punch": [12.5], "layout": "fill", "focus": 0.5, "hook": "", "captions": true,
+{{"keep": true, "start": 0.0, "end": 30.0, "tease": [31.0, 32.4], "tease_shows": "him", "story": [{{"at": 6.0, "text": ""}}],
+ "punch": [12.5], "layout": "fill", "focus": 0.5, "show": [], "hook": "", "captions": true,
  "music": {{"use": false, "mood": "", "genre": "", "volume": "low", "why": ""}},
  "title": "", "description": "", "tags": [], "score": 7, "why": "one sentence"}}"""
     return ask(prompt, folder)
 
 
-def qa_short(streamer, sheet, plan, folder):
+def qa_short(streamer, sheet, plan, folder, strips=()):
     """Look at the FINISHED Short before it can post: would it stop the scroll, does it pay off, anything broken?"""
     prompt = f"""You're the last check before a YouTube Short from a {streamer} stream goes out. Be strict: a weak
 Short hurts the whole channel's reach. Read {sheet.name}: frames of the FINISHED video, each labeled with its
-time (the first row is the first 1.5 seconds, frame by frame).
+time (the first row is the first 1.5 seconds, frame by frame). Then read {', '.join(strips)}: small frames, one per
+second of the whole video. Look for the promised moment there before you say it's missing.
 
 Planned hook: "{plan.get('hook', '')}". Title: "{plan.get('title', '')}". What happens: {plan.get('why', '')}
 
