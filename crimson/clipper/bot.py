@@ -632,7 +632,12 @@ def _next_short(q, s):
         return approved[0]
     ready = [i for i in shorts if i["status"] == "ready"] if s["auto"] else []
     # Clips that passed the last check first, best score first; backups only when nothing else is ready.
-    return max(ready, key=lambda i: (bool(i.get("qa_pass", True)), float(i.get("score") or 0)), default=None)
+    # A tie goes to the one the check liked best.
+    def rank(i):
+        qa = i.get("qa") or {}
+        return (bool(i.get("qa_pass", True)), float(i.get("score") or 0),
+                sum(int(qa.get(k) or 0) for k in ("first_second", "hook", "payoff")))
+    return max(ready, key=rank, default=None)
 
 
 def _post_batch(n):
