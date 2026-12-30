@@ -256,9 +256,7 @@ def render_short(src, out, start, end, layout="fill", focus=0.5, hook="", transc
         lines += [_shift(ln, offset) for ln in _caption_lines(transcript, start, end, "Cap")]
     subs.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    flash = (f",drawbox=x=0:y=0:w=iw:h=ih:color=white@0.85:t=fill:enable='between(t,{offset:.2f},{offset + 0.07:.2f})'"
-             if offset else "")
-    graph = (f"[0:v]null{_zoom_chain([p for p in (punch or []) if 0 <= float(p) < total - 0.3], W, H)}{flash},"
+    graph = (f"[0:v]null{_zoom_chain([p for p in (punch or []) if 0 <= float(p) < total - 0.3], W, H)},"
              f"setsar=1[base];[base]ass={subs.name}:fontsdir={FONT_DIR},format=yuv420p[v]")
     if music and info["audio"]:
         music = {**music, "gain": _music_volume(joined, 0, total, music)}
