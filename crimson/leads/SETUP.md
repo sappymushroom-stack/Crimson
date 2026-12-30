@@ -48,7 +48,7 @@ Switches: `crimson leads set build_ahead off` (build only after they answer), `c
    Take a site down (say they don't pay): `crimson leads unpublish <id>`.
 
 ## Selling by phone (works before the mailbox does)
-1. `crimson leads report` lists who to call and what to say.
+1. `crimson leads page` opens the outreach page: call, message and log each business with buttons. `crimson leads report` lists the same calls as text.
 2. They said yes: `crimson leads called <id> yes "open Mon-Sat 9-6, wants it dark green, does fades and beards"`. The bot
    builds the site from that and tells you when it's ready.
 3. `crimson leads open <id>` to look, `crimson leads change <id> "words"` to fix things.

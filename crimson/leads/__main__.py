@@ -11,6 +11,7 @@
   drafts              read the emails that are waiting
   skip ID             don't email this one
   report              today's report and call list
+  page                the outreach page: call, message and log each business with buttons
   show ID             everything about one business, with the whole conversation
   called ID yes|no|later|stop ["what they said"]     what happened when you phoned; the website uses what they said
   email ID THEIR@EMAIL            save the address they gave you
@@ -39,6 +40,8 @@ import json
 import re
 import subprocess
 import sys
+
+from crimson import config
 
 from . import bot, finder, mail, maker, publish, setup, store
 
@@ -80,6 +83,8 @@ def main(args):
                 print(f"\n#{x['id']} {x['name']} <{x['email']}>\nSubject: {x['draft']['subject']}\n\n{x['draft']['body']}\n{'-' * 60}")
     elif cmd == "netlify":
         print(publish.check())
+    elif cmd == "page":
+        subprocess.run(["open", f"http://localhost:{config.get('PORT', '7777')}/outreach"])
     elif cmd == "report":
         print(bot.report())
     elif cmd == "areas" and rest:

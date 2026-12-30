@@ -31,7 +31,7 @@ def _me():
     else:
         more = (f"Video ads aren't available yet: never bring them up. If they ask, say they're coming later, {ads.price()}, "
                 "no date promised, and you'll let them know.")
-    return (f"Sender: {config.get('LEADS_FROM_NAME') or 'the owner'}"
+    return (f"Sender: {config.get('LEADS_FROM_NAME') or s['your_name']}"
             f"{', ' + config.get('LEADS_BUSINESS_NAME') if config.get('LEADS_BUSINESS_NAME') else ''}. "
             f"What's offered: {s['offer']}. Price: {s['price'] or 'not set; say it depends on what they need'}. {more} "
             "That is the price: never a discount, a different total or extra fees. Don't say whether a domain, hosting or later changes are included, or that it's \"one time\": if they ask, say you'll confirm. If they need more than a one-page website (online store, "

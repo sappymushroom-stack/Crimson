@@ -436,23 +436,29 @@ def called(lead_id, result, said=""):
 
 
 # ---------------------------------------------------------------- the daily report
+def list_more(area=None):
+    """Put more businesses on today's list (no website first), only from one area if given. Returns the ones added."""
+    s = store.settings()
+    pool = sorted((x for x in store.leads("call") if x["phone"] and not x.get("listed") and not store.is_blocked(x)
+                   and (x["website"] or x.get("looked")) and _fits(x) and area in (None, x["area"])),
+                  key=lambda x: (bool(x["website"]) and not x["issues"], bool(x["website"])))[:s["call_list"]]
+    try:
+        lines = writer.call_openers(pool) if pool else {}
+    except Exception as e:
+        store.log("openers_failed", error=str(e)[:200])
+        lines = {}
+    for x in pool:
+        job = {"website": "todo", **(x.get("job") or {})} if s["build_ahead"] else x.get("job")
+        store.update(x["id"], listed=store.today(), opener=lines.get(x["id"], ""), job=job)
+    return pool
+
+
 def call_list():
-    """Today's businesses to phone (the same list all day). No website first."""
-    todays = [x for x in store.leads("call") if x.get("listed") == store.today()]
-    if not todays:
-        pool = sorted((x for x in store.leads("call") if x["phone"] and not x.get("listed") and not store.is_blocked(x)
-                       and (x["website"] or x.get("looked")) and _fits(x)),
-                      key=lambda x: (bool(x["website"]) and not x["issues"], bool(x["website"])))[:store.settings()["call_list"]]
-        try:
-            lines = writer.call_openers(pool) if pool else {}
-        except Exception as e:
-            store.log("openers_failed", error=str(e)[:200])
-            lines = {}
-        for x in pool:
-            job = {"website": "todo", **(x.get("job") or {})} if store.settings()["build_ahead"] else x.get("job")
-            store.update(x["id"], listed=store.today(), opener=lines.get(x["id"], ""), job=job)
-        todays = [x for x in store.leads("call") if x.get("listed") == store.today()]
-    return todays
+    """Today's businesses to phone (the same list all day)."""
+    todays = lambda: [x for x in store.leads("call") if x.get("listed") == store.today()]
+    if not todays():
+        list_more()
+    return todays()
 
 
 def report():

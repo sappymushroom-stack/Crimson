@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Outreach</title>
+<style>
+:root{--bg:#0a0406;--panel:#14070a;--panel2:#1e0a0f;--line:#3a1219;--red:#ff2d3f;--soft:#ff8a8f;--dim:#b8a0a3;--fg:#fff0ef;--ok:#3ddc97;--warn:#ffb067;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 -apple-system,system-ui,sans-serif;height:100vh;display:flex;flex-direction:column}
+button,input,textarea{font:inherit;color:inherit}
+button,.btn{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:8px 14px;cursor:pointer;text-decoration:none;color:var(--fg);display:inline-block}
+button:hover,.btn:hover{border-color:var(--red)} button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:2px solid var(--red);outline-offset:2px}
+.main{background:var(--red);border-color:var(--red);color:#1a0003;font-weight:650}
+input,textarea{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+header{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:14px 20px;border-bottom:1px solid var(--line)}
+h1{font-size:19px;margin:0 auto 0 0} h2{font-size:26px;line-height:1.2;margin:0} h3{font-size:14px;margin:0 0 6px;color:var(--soft)}
+header form{display:flex;gap:8px} header input{width:230px}
+#note{padding:8px 20px;background:var(--panel2);border-bottom:1px solid var(--line)} #note:empty{display:none}
+main{flex:1;min-height:0;display:grid;grid-template-columns:290px minmax(0,1fr) 400px}
+nav,#card,#site{overflow:auto;padding:16px} nav{border-right:1px solid var(--line)} #site{border-left:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
+nav h3{margin:14px 6px 6px} nav h3:first-child{margin-top:0}
+nav button{display:block;width:100%;text-align:left;background:none;border-color:transparent;padding:8px 10px;margin-bottom:2px}
+nav button[aria-current=true]{background:var(--panel2);border-color:var(--red)}
+small,.dim{color:var(--dim);font-size:13px} nav small{display:block}
+.ok{color:var(--ok)} .warn{color:var(--warn)}
+section{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px} .say{font-size:17px;margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.call{font-size:19px;padding:12px 20px}
+iframe{flex:1;width:100%;min-height:420px;border:1px solid var(--line);border-radius:12px;background:#fff}
+@media(max-width:1150px){main{grid-template-columns:240px minmax(0,1fr)}#site{grid-column:1/-1;border-left:0;border-top:1px solid var(--line)}main,body{height:auto;min-height:0}iframe{min-height:640px}}
+@media(max-width:700px){main{grid-template-columns:1fr}nav{border-right:0;border-bottom:1px solid var(--line);max-height:260px}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Outreach</h1>
+  <button id="more">Add 15 more</button>
+  <form id="find"><input id="area" placeholder="Your town, like Boise, ID" aria-label="Town and state"><button>Find businesses here</button></form>
+</header>
+<div id="note" role="status"></div>
+<main><nav id="list" aria-label="Businesses"></nav><div id="card"></div><div id="site"></div></main>
+<script>
+const $ = id => document.getElementById(id);
+let D = {todo: [], clients: []}, cur = null, shown = '', drafts = {}, pressed = '';
+
+// el('button', {text, class, onclick...}, children): text is always set as text, never as HTML, because it comes from the web
+function el(tag, props = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) k === 'text' ? e.textContent = v : k === 'class' ? e.className = v : k.startsWith('on') ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kids.filter(Boolean)); return e;
+}
+const web = (text, href) => el('a', {class: 'btn', text, href, target: '_blank', rel: 'noopener noreferrer'});
+const note = t => $('note').textContent = pressed = t;
+const copy = text => el('button', {text: 'Copy', onclick: async e => {
+  const b = e.target;
+  try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch { b.textContent = "Couldn't copy"; }
+  setTimeout(() => b.textContent = 'Copy', 1500);
+}});
+
+async function load() {
+  try { D = await (await fetch('/api/outreach')).json(); } catch { return note("Crimson isn't answering. Is it running?"); }
+  if (D.job.text) $('note').textContent = D.job.text; else $('note').textContent = pressed;
+  $('more').disabled = D.job.busy || !D.waiting;
+  const all = [...D.todo, ...D.clients];
+  if (!all.some(x => x.id === cur)) cur = all[0]?.id ?? null;
+  draw();
+}
+
+async function act(body, button) {
+  if (button) button.disabled = true;
+  let r = {};
+  try { r = await (await fetch('/api/outreach', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json(); }
+  catch { r = {message: "Crimson isn't answering. Nothing was saved."}; }
+  if (button) button.disabled = false;
+  await load(); $('note').textContent = pressed = r.message;
+  return r.ok;
+}
+
+function draw() {
+  const top = $('list').scrollTop, x = [...D.todo, ...D.clients].find(x => x.id === cur);
+  const item = x => el('button', {'aria-current': x.id === cur, onclick: () => { cur = x.id; draw(); }}, x.name,
+    el('small', {text: `${x.area}, ${x.time}`}),
+    el('small', x.ready ? {class: 'ok', text: 'Preview ready'} : {class: 'warn', text: x.job === 'failed' ? "Preview didn't work" : x.job ? 'Preview in line' : 'No preview yet'}));
+  $('list').replaceChildren(el('h3', {text: `To contact (${D.todo.length})`}), ...D.todo.map(item),
+    ...(D.clients.length ? [el('h3', {text: `Interested (${D.clients.length})`}), ...D.clients.map(item)] : []));
+  $('list').scrollTop = top;
+  const now = JSON.stringify(x || null);
+  if (now === shown) return;           // nothing new: keep what he's typing and where he scrolled
+  const same = x && shown !== 'null' && shown && JSON.parse(shown).id === x.id && JSON.parse(shown).ready === x.ready && JSON.parse(shown).job === x.job;
+  shown = now;
+  if (!x) { $('card').replaceChildren(el('p', {text: 'Nobody to contact right now. Press "Add 15 more", or find businesses in your town.'})); return $('site').replaceChildren(); }
+  card(x); if (!same) site(x);
+}
+
+function card(x) {
+  const said = el('textarea', {rows: 3, placeholder: 'What did they tell you? Hours, services, prices, colors they like. It goes into their website.', 'aria-label': 'What they told you'});
+  said.value = drafts[x.id] || ''; said.oninput = () => drafts[x.id] = said.value;
+  const log = (text, result, cls = '') => el('button', {text, class: cls, onclick: async e => {
+    if (result === 'stop' && !confirm(`Never contact ${x.name} again? This can't be undone here.`)) return;
+    if (await act({do: 'log', id: x.id, result, said: said.value}, e.target)) delete drafts[x.id];
+  }});
+  const email = el('input', {type: 'email', placeholder: 'Their email, if they gave you one', 'aria-label': 'Their email', style: 'max-width:280px'});
+  const todo = x.status === 'call';
+  $('card').replaceChildren(...[
+    el('h2', {text: x.name}), el('p', {class: 'dim', text: `${x.kind}, ${x.area}. ${x.why.join('; ')}`}),
+    el('div', {class: 'row'}, x.tel ? el('a', {class: 'btn main call', href: 'tel:+1' + x.tel, text: 'Call ' + x.phone}) : null,
+      el('span', {class: x.open ? 'dim' : 'warn', text: x.open ? `It's ${x.time} there` : `It's ${x.time} there, so they may be closed`})),
+    x.needs ? el('section', {}, el('h3', {text: 'Needs you'}), el('p', {class: 'say', text: x.needs})) : null,
+    todo && x.say ? el('section', {}, el('h3', {text: 'Say this'}), el('p', {class: 'say', text: x.ready ? x.say : x.message}),
+      x.ready ? null : el('small', {class: 'warn', text: "Their preview isn't built yet, so this doesn't say it is."})) : null,
+    el('section', {}, el('h3', {text: 'Message them yourself'}), el('p', {class: 'say', text: x.message}),
+      el('div', {class: 'row'}, copy(x.message), ...x.social.map(u => web('Open ' + (/facebook/i.test(u) ? 'Facebook' : /instagram/i.test(u) ? 'Instagram' : 'their page'), u)),
+        x.website ? web('Their website', x.website) : null, web('Look them up', x.maps))),
+    el('section', {}, el('h3', {text: todo ? 'How did it go?' : 'They told you more'}), x.said ? el('p', {class: 'dim', text: 'Last time: ' + x.said}) : null, said,
+      el('div', {class: 'row'}, ...(todo ? [log('They want it', 'yes', 'main'), log('Ask again later', 'later'), log('Not interested', 'no'), log("Don't contact again", 'stop')]
+        : [log('Update their website', 'yes', 'main'), log('Not interested', 'no')])),
+      el('div', {class: 'row'}, email, el('button', {text: 'Save email', onclick: e => act({do: 'email', id: x.id, email: email.value}, e.target)})))].filter(Boolean));
+}
+
+function site(x) {
+  $('site').replaceChildren(el('h3', {text: 'Their free preview'}),
+    ...(x.ready ? [
+      el('iframe', {src: `/outreach/site/${x.id}/index.html`, title: 'Preview for ' + x.name, sandbox: 'allow-scripts'}),
+      x.blanks ? el('small', {text: `${x.blanks} details are still blank, like hours or prices. Ask for them.`}) : null,
+      x.live ? el('div', {class: 'row'}, web('Their live website', x.link)) :
+      x.link ? el('div', {}, el('p', {class: 'say', style: 'font-size:15px', text: x.text}), el('div', {class: 'row'}, copy(x.text), web('Open the link', x.link),
+        el('button', {text: 'Update the link', onclick: e => link(x, e.target)}))) :
+      el('button', {text: 'Make a link to text them', onclick: e => link(x, e.target)}),
+      x.live ? null : el('small', {text: 'Make a link only after they say they want to see it. Your free Netlify plan covers about 20 a month.'})]
+    : [el('p', {class: 'dim', text: x.job === 'todo' || x.job === 'change' ? "It's in line. A few get built every 5 minutes, and it shows up here by itself." : 'Not built yet.'}),
+       x.job === 'todo' || x.job === 'change' ? null : el('button', {text: 'Build their preview', onclick: e => act({do: 'build', id: x.id}, e.target)})]).filter(Boolean));
+}
+async function link(x, button) {
+  button.textContent = 'Putting it online...';
+  await act({do: 'link', id: x.id}, button);
+  const y = [...D.todo, ...D.clients].find(y => y.id === x.id); if (y && cur === y.id) site(y);
+}
+
+$('more').onclick = e => act({do: 'more'}, e.target);
+$('find').onsubmit = e => { e.preventDefault(); act({do: 'find', area: $('area').value}, e.submitter); };
+load(); setInterval(load, 15000);
+</script>
+</body>
+</html>

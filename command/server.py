@@ -1465,6 +1465,9 @@ def do_leads(kind):
     if kind == "leads_find":
         leads_bot.find_in_background()
         return 200, {"ok": True, "message": "Looking for businesses. I'll ping you when I have some."}
+    if kind == "leads_page":
+        subprocess.run(["open", f"http://localhost:{PORT}/outreach"])
+        return 200, {"ok": True, "message": "The outreach page is open."}
     if kind == "leads_stop_sending":
         leads_store.set_setting(sending=False)
         return 200, {"ok": True, "message": "No more emails go out until you turn sending back on."}
@@ -1610,6 +1613,7 @@ from crimson import mac_calendar                  # noqa: E402  (Calendar.app ev
 from crimson import brief as daily_brief          # noqa: E402  (today / tomorrow brief on open, crimson/brief.py)
 from crimson.reels import bot as reels_bot        # noqa: E402  (Instagram Reels bot, crimson/reels/)
 from crimson.clipper import bot as clips_bot      # noqa: E402  (YouTube clipper bot, crimson/clipper/)
+from crimson.leads import page as leads_page      # noqa: E402  (the outreach page, /outreach)
 from crimson.leads import bot as leads_bot        # noqa: E402  (finds and emails businesses, crimson/leads/)
 from crimson.cars import bot as cars_bot          # noqa: E402  (Marketplace car deal finder, crimson/cars/)
 from crimson.cars import market as cars_market    # noqa: E402
@@ -1921,6 +1925,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif path == "/outreach" or path.startswith("/outreach/") or path == "/api/outreach":   # crimson/leads/page.py
+            self.outreach(path)
         elif path == "/api/data":
             try:
                 with open(DATA_FILE, encoding="utf-8") as f:
@@ -1948,6 +1954,24 @@ class Handler(BaseHTTPRequestHandler):
                                  "task": _control["task"], "result": _control["result"]})
         else:
             self.send_json(404, {"error": "not_found"})
+
+    def outreach(self, path):
+        if self.headers.get("Host", "") not in (f"localhost:{PORT}", f"127.0.0.1:{PORT}"):   # only this Mac's own browser
+            return self.send_json(403, {"error": "forbidden"})
+        if path == "/api/outreach":
+            return self.send_json(200, leads_page.data())
+        body = (leads_page.HTML.read_bytes(), "text/html; charset=utf-8") if path == "/outreach" else leads_page.site_file(path)
+        if not body:
+            return self.send_json(404, {"error": "not_found"})
+        self.send_response(200)
+        self.send_header("Content-Type", body[1])
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        if path != "/outreach":   # a built website: it may never act as part of Crimson
+            self.send_header("Content-Security-Policy", "sandbox allow-scripts")
+        self.send_header("Content-Length", str(len(body[0])))
+        self.end_headers()
+        self.wfile.write(body[0])
 
     def read_json(self):
         # Only accept requests from the Crimson page itself.
@@ -2001,6 +2025,11 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/memory":
             save_chat_history(req.get("history") or [])
             return self.send_json(200, {"ok": True})
+        if self.path == "/api/outreach":
+            try:
+                return self.send_json(200, {"ok": True, "message": leads_page.act(req)})
+            except RuntimeError as e:
+                return self.send_json(200, {"ok": False, "message": str(e)})
         if self.path == "/api/action":
             status, payload = do_action(req)
             return self.send_json(status, payload)

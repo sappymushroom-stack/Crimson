@@ -34,6 +34,7 @@ DEFAULTS = {
     "followup_days": 4,    # one polite follow-up if there's no answer
     "call_list": 15,       # businesses to phone, per day
     "report_hour": 17,
+    "your_name": "Brodie",  # how he introduces himself on the phone
     "build_ahead": True,   # build a free preview site before the first email, and for the day's call list
     "auto_deliver": True,  # after a yes, email them pictures of the site without waiting for him
     "meeting_hours": [14, 20],   # weekdays, when he can show an owner their site on video (Mac's time; his hours)
